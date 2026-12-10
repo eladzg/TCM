@@ -1,4 +1,6 @@
-# TCM Clinical Adviser: knowledge base
+# DOTS (TCM Clinical Adviser): knowledge base
+
+The system is named DOTS after *DOTS 1601*, the *Zhenjiu Dacheng* (Great Compendium of Acupuncture and Moxibustion, Yang Jizhou, 1601), whose point figures inspired the dot-figure design.
 
 The verified TCM knowledge base (points, channels, herbs, formulas, syndromes, safety rules and the Hebrew symptom lexicon) that the Diagnostic and Treatment agents retrieve from. Agents may only cite entity IDs and chunk IDs that come from here.
 
