@@ -92,6 +92,65 @@
   function enter(fn) {
     hist.push({ snap: JSON.stringify(state), n: chat.children.length, fn: fn });
     fn();
+    saveDraft();
+  }
+
+  // ---- visit id and draft (6.1, 6.2) ----
+  // Every interview gets a random visit id (R-XXXXXXXX, as on the clinic server). Until there is a
+  // server, the interview, the tongue and pulse and the plan being edited are kept as a draft in this
+  // browser after every step, so a reload offers to continue. The draft is removed when the plan is
+  // saved or a new interview starts. (Not encrypted: on a shared computer, finish or discard it.)
+  var DRAFT = "dots-draft.v1";
+  function newVisitId() {
+    var abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", out = "R-";
+    var r = new Uint8Array(8);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(r) : r.forEach(function (x, i) { r[i] = Math.random() * 256; });
+    r.forEach(function (x) { out += abc[x % abc.length]; });
+    return out;
+  }
+  function chatHtml() {
+    var c = chat.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll(".panel"), function (x) { x.remove(); });
+    return c.innerHTML;
+  }
+  function saveDraft() {
+    if (PATIENT || scenario || recordId || !state || state.restoring) return;
+    var p = state.patient || {};
+    if (step === "intake" && !p.sex && !p.age) return;
+    var tx = window.TCMTreatmentUI && window.TCMTreatmentUI.getPlan();
+    var planCopy = null;
+    if (tx) { planCopy = {}; Object.keys(tx).forEach(function (k) { if (k !== "sugg") planCopy[k] = tx[k]; }); }
+    try {
+      localStorage.setItem(DRAFT, JSON.stringify({ saved_at: new Date().toISOString(), step: step, state: state,
+        objective: objective, plan: planCopy, chat: chatHtml() }));
+    } catch (e) { /* storage off or full: no draft */ }
+  }
+  function readDraft() { try { return JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch (e) { return null; } }
+  function clearDraft() { try { localStorage.removeItem(DRAFT); } catch (e) { /* storage off */ } }
+  var STEP_FN = {};   // filled below, once the step functions exist
+  function resume(d, toClinician) {
+    if (window.TCMTreatmentUI) window.TCMTreatmentUI.reset();
+    state = d.state;
+    objective = d.objective || { tongue: null, pulse: null };
+    scenario = null;
+    current = null;
+    hist = [];
+    chat.innerHTML = d.chat || "";
+    Array.prototype.forEach.call(chat.querySelectorAll(".resume-offer"), function (x) { x.remove(); });
+    step = d.step;
+    if (d.plan && window.TCMTreatmentUI && window.TCMTreatmentUI.restore) window.TCMTreatmentUI.restore(d.plan);
+    if (STEP_FN[step] && !toClinician) { enter(STEP_FN[step]); return; }
+    showTab("clin");
+  }
+  function offerResume(d) {
+    var when = new Date(d.saved_at);
+    var box = el("div", { class: "panel resume-offer", role: "alert" }, [
+      el("b", { text: "נמצא ראיון שלא הסתיים" + (d.state && d.state.visit_id ? " (" + d.state.visit_id + ")" : "") + ", מ-" + when.toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) + ". להמשיך?" }),
+      el("div", { class: "answers" }, [
+        el("button", { class: "btn", type: "button", text: "המשך מאותה נקודה", onclick: function () { box.remove(); resume(d); } }),
+        el("button", { class: "btn no", type: "button", text: "התחלה מחדש", onclick: function () { box.remove(); clearDraft(); } })
+      ])]);
+    chat.insertBefore(box, chat.firstChild);
   }
   function back() {
     hist.pop();
@@ -138,6 +197,8 @@
     objective = { tongue: null, pulse: null };
     scenario = null;
     hist = [];
+    clearDraft();
+    state.visit_id = newVisitId();
     enter(intake);
   }
 
@@ -559,7 +620,7 @@
     if (!state || PATIENT) return;
     E.setObjective(state, "tongue", objective.tongue);
     E.setObjective(state, "pulse", objective.pulse);
-    var rep = E.report(state, { session_id: recordId || "proto_session" });
+    var rep = E.report(state, { session_id: recordId || state.visit_id || "proto_session" });
     clin.textContent = "";
     if (step === "halted" || state.halted) {
       clin.appendChild(haltedView(rep));
@@ -668,6 +729,7 @@
     children.push(el("details", {}, [el("summary", { text: "DiagnosticReport (JSON)" }), el("div", { class: "row", style: "margin:8px 0" }, [copy]), pre]));
     children.forEach(function (c) { if (c) clin.appendChild(c); });
     if (txSection) window.TCMTreatmentUI.render(txSection, { report: rep, state: state, featById: E.featById });
+    saveDraft();
   }
 
   // ---- tabs and demo ----
@@ -856,6 +918,17 @@
     },
     closeRecord: function () { recordId = null; start(); renderClinician(); },
     recordId: function () { return recordId; },
+    visitId: function () { return recordId || (state && state.visit_id) || null; },
+    saveDraft: function () { saveDraft(); },
+    clearDraft: clearDraft,
+    // a snapshot to keep with a saved plan, so the plan can be opened again (6.1)
+    resumable: function () {
+      var tx = window.TCMTreatmentUI && window.TCMTreatmentUI.getPlan();
+      var planCopy = null;
+      if (tx) { planCopy = {}; Object.keys(tx).forEach(function (k) { if (k !== "sugg") planCopy[k] = tx[k]; }); }
+      return JSON.parse(JSON.stringify({ saved_at: new Date().toISOString(), step: "done", state: state, objective: objective, plan: planCopy, chat: chatHtml() }));
+    },
+    openSaved: function (d) { if (recordId) { recordId = null; window.dispatchEvent(new Event("tcm:record-closed")); } resume(d, true); },
     snapshot: function () {
       renderClinician();
       return { state: JSON.parse(JSON.stringify(state)), objective: JSON.parse(JSON.stringify(objective)),
@@ -864,6 +937,12 @@
   };
 
   document.body.classList.toggle("dev", DEV);
+  STEP_FN = { intake: intake, redflags: redFlags, meds: meds, complaint: complaint, questions: ask };
+  var pending = readDraft();
   start();
+  if (pending) {
+    try { localStorage.setItem(DRAFT, JSON.stringify(pending)); } catch (e) { /* storage off */ }
+    offerResume(pending);
+  }
   renderClinician();
 })();

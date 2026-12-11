@@ -390,7 +390,7 @@
     var ids = diff.map(function (d) { return d.syndrome_id; });
     if (!plan || !userPicked && !plan.dirty && plan.patterns[0] !== ids[0]) {
       build([ids[0]]);
-    } else if (!plan.dirty) {
+    } else if (!plan.dirty && !plan.restored) {
       build(plan.patterns);   // nothing edited yet, so the default selection follows the new answers
     } else {
       plan.sugg = T.suggest(plan.patterns, presentFindings());   // the patient's findings may have changed
@@ -413,7 +413,10 @@
     plan.sugg = sugg;
   }
 
-  function touch() { plan.dirty = true; draw(); }
+  function touch() {
+    plan.dirty = true; draw();
+    if (root.TCMInterviewUI && root.TCMInterviewUI.saveDraft) root.TCMInterviewUI.saveDraft();
+  }
 
   function decisionButtons(kind, id) {
     var key = plan.patterns[0] + "|" + kind + "|" + id;
@@ -971,6 +974,7 @@
       status: "draft",
       created_at: new Date().toISOString(),
       kb_version: tx.kb_version,
+      visit_id: (root.TCMInterviewUI && root.TCMInterviewUI.visitId()) || null,
       patient: rep.patient,
       patterns: plan.patterns.map(function (sid) { return { syndrome_id: sid, name: patternName(sid) }; }),
       principle: {
@@ -1017,8 +1021,41 @@
     return lines.join("\n");
   }
 
+  // Saved plans: {doc, resume} (resume = the interview and the plan as they were, so it opens again);
+  // entries from before 2026-12 are the bare doc and can only be downloaded or deleted.
   function loadSaved() {
-    try { return JSON.parse(root.localStorage.getItem(STORE) || "[]"); } catch (e) { return []; }
+    var list;
+    try { list = JSON.parse(root.localStorage.getItem(STORE) || "[]"); } catch (e) { list = []; }
+    return list.map(function (x) { return x && x.schema_version ? { doc: x, resume: null } : x; });
+  }
+  function writeSaved(list) { root.localStorage.setItem(STORE, JSON.stringify(list.slice(0, 50))); }
+  function download(d) {
+    var blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
+    var a = el("a", { href: URL.createObjectURL(blob), download: "treatment_plan_" + (d.visit_id ? d.visit_id + "_" : "") + d.created_at.slice(0, 10) + ".json" });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function savedList() {
+    var saved = loadSaved();
+    var ul = el("ul", { class: "ev saved-plans" });
+    saved.forEach(function (entry, i) {
+      var d = entry.doc;
+      ul.appendChild(el("li", {}, [
+        el("span", { text: d.created_at.slice(0, 16).replace("T", " ") + (d.visit_id ? " · " + d.visit_id : "") + " · " + d.patterns.map(function (x) { return x.name; }).join("; ") + " " }),
+        el("span", { class: "mini-row" }, [
+          entry.resume ? el("button", { class: "mini", type: "button", text: "פתיחה", onclick: function () {
+            if (plan && plan.dirty && !root.confirm("התכנית הפתוחה לא נשמרה. לפתוח בכל זאת?")) return;
+            root.TCMInterviewUI.openSaved(entry.resume);
+          } }) : null,
+          el("button", { class: "mini", type: "button", text: "הורדה", onclick: function () { download(d); } }),
+          el("button", { class: "mini ghost", type: "button", text: "מחיקה", onclick: function () {
+            if (!root.confirm("למחוק את התכנית מהדפדפן הזה?")) return;
+            var list = loadSaved(); list.splice(i, 1);
+            try { writeSaved(list); } catch (e) { /* storage off */ }
+            draw();
+          } })
+        ])]));
+    });
+    return { n: saved.length, ul: ul };
   }
 
   function followupPanel(issues) {
@@ -1035,7 +1072,7 @@
       el("textarea", { value: plan.clinician_note, oninput: function (e) { plan.clinician_note = e.target.value; plan.dirty = true; } })]));
 
     var reds = issues.filter(function (i) { return i.sev === "red"; });
-    var status = el("span", { class: "progress", role: "status" });
+    var status = el("span", { class: "progress", role: "status", id: "tx-save-status" });
     var out = el("pre", { class: "json", hidden: true });
     function doc() { return exportPlan(T.checkSafety(plan, ctx.state.patient, constraints())); }
     var buttons = el("div", { class: "answers" }, [
@@ -1049,16 +1086,18 @@
           return;
         }
         var saved = loadSaved();
-        saved.unshift(d);
-        try { root.localStorage.setItem(STORE, JSON.stringify(saved.slice(0, 50))); status.textContent = "נשמר בדפדפן הזה (" + Math.min(saved.length, 50) + " תכניות). להעברה למערכת אחרת הורידו JSON."; }
+        plan.dirty = false;
+        saved.unshift({ doc: d, resume: root.TCMInterviewUI ? root.TCMInterviewUI.resumable() : null });
+        try {
+          writeSaved(saved);
+          if (root.TCMInterviewUI) root.TCMInterviewUI.clearDraft();
+          draw();
+          var st = document.querySelector("#tx-save-status");
+          if (st) st.textContent = "נשמר בדפדפן הזה בביקור " + (d.visit_id || "") + ". אפשר לפתוח אותו שוב מהרשימה 'תכניות שמורות'.";
+        }
         catch (e) { status.textContent = "הדפדפן לא מאפשר שמירה מקומית. הורידו את התכנית כ-JSON."; }
       } }),
-      el("button", { class: "btn ghost", type: "button", text: "הורדת JSON", onclick: function () {
-        var d = doc();
-        var blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
-        var a = el("a", { href: URL.createObjectURL(blob), download: "treatment_plan_" + d.created_at.slice(0, 10) + ".json" });
-        document.body.appendChild(a); a.click(); a.remove();
-      } }),
+      el("button", { class: "btn ghost", type: "button", text: "הורדת JSON", onclick: function () { download(doc()); } }),
       el("button", { class: "btn ghost", type: "button", text: "העתקת סיכום", onclick: function () {
         var text = planText(doc());
         out.hidden = false; out.textContent = text;
@@ -1069,17 +1108,14 @@
     p.appendChild(buttons);
     p.appendChild(status);
     p.appendChild(out);
-    var saved = loadSaved();
-    if (saved.length) {
-      p.appendChild(el("details", {}, [el("summary", { text: "תכניות שמורות בדפדפן הזה (" + saved.length + ")" }),
-        el("ul", { class: "ev" }, saved.map(function (d) {
-          return el("li", { text: d.created_at.slice(0, 16).replace("T", " ") + " · " + d.patterns.map(function (x) { return x.name; }).join("; ") });
-        }))]));
-    }
+    var sl = savedList();
+    if (sl.n) p.appendChild(el("details", { open: "" }, [el("summary", { text: "תכניות שמורות בדפדפן הזה (" + sl.n + ")" }), sl.ul]));
     var decided = Object.keys(plan.decisions).length;
     if (decided) p.appendChild(el("p", { class: "hint", text: decided + " החלטות על קישורים (אישור או דחייה) נכללות בקובץ ה-JSON, כדי שאפשר יהיה להכניס אותן למאגר." }));
     return p;
   }
 
-  root.TCMTreatmentUI = { render: render, getPlan: function () { return plan; }, reset: function () { plan = null; userPicked = false; } };
+  root.TCMTreatmentUI = { render: render, getPlan: function () { return plan; }, reset: function () { plan = null; userPicked = false; },
+    // a plan kept in a draft or a saved entry; its suggestions are recomputed on the next render
+    restore: function (p) { plan = p; plan.restored = true; plan.sugg = T.suggest(p.patterns, []); userPicked = true; } };
 })(typeof window !== "undefined" ? window : this);

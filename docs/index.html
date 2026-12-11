@@ -1842,7 +1842,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var ids = diff.map(function (d) { return d.syndrome_id; });
     if (!plan || !userPicked && !plan.dirty && plan.patterns[0] !== ids[0]) {
       build([ids[0]]);
-    } else if (!plan.dirty) {
+    } else if (!plan.dirty && !plan.restored) {
       build(plan.patterns);   // nothing edited yet, so the default selection follows the new answers
     } else {
       plan.sugg = T.suggest(plan.patterns, presentFindings());   // the patient's findings may have changed
@@ -1865,7 +1865,10 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     plan.sugg = sugg;
   }
 
-  function touch() { plan.dirty = true; draw(); }
+  function touch() {
+    plan.dirty = true; draw();
+    if (root.TCMInterviewUI && root.TCMInterviewUI.saveDraft) root.TCMInterviewUI.saveDraft();
+  }
 
   function decisionButtons(kind, id) {
     var key = plan.patterns[0] + "|" + kind + "|" + id;
@@ -2423,6 +2426,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       status: "draft",
       created_at: new Date().toISOString(),
       kb_version: tx.kb_version,
+      visit_id: (root.TCMInterviewUI && root.TCMInterviewUI.visitId()) || null,
       patient: rep.patient,
       patterns: plan.patterns.map(function (sid) { return { syndrome_id: sid, name: patternName(sid) }; }),
       principle: {
@@ -2469,8 +2473,41 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     return lines.join("\n");
   }
 
+  // Saved plans: {doc, resume} (resume = the interview and the plan as they were, so it opens again);
+  // entries from before 2026-12 are the bare doc and can only be downloaded or deleted.
   function loadSaved() {
-    try { return JSON.parse(root.localStorage.getItem(STORE) || "[]"); } catch (e) { return []; }
+    var list;
+    try { list = JSON.parse(root.localStorage.getItem(STORE) || "[]"); } catch (e) { list = []; }
+    return list.map(function (x) { return x && x.schema_version ? { doc: x, resume: null } : x; });
+  }
+  function writeSaved(list) { root.localStorage.setItem(STORE, JSON.stringify(list.slice(0, 50))); }
+  function download(d) {
+    var blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
+    var a = el("a", { href: URL.createObjectURL(blob), download: "treatment_plan_" + (d.visit_id ? d.visit_id + "_" : "") + d.created_at.slice(0, 10) + ".json" });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function savedList() {
+    var saved = loadSaved();
+    var ul = el("ul", { class: "ev saved-plans" });
+    saved.forEach(function (entry, i) {
+      var d = entry.doc;
+      ul.appendChild(el("li", {}, [
+        el("span", { text: d.created_at.slice(0, 16).replace("T", " ") + (d.visit_id ? " · " + d.visit_id : "") + " · " + d.patterns.map(function (x) { return x.name; }).join("; ") + " " }),
+        el("span", { class: "mini-row" }, [
+          entry.resume ? el("button", { class: "mini", type: "button", text: "פתיחה", onclick: function () {
+            if (plan && plan.dirty && !root.confirm("התכנית הפתוחה לא נשמרה. לפתוח בכל זאת?")) return;
+            root.TCMInterviewUI.openSaved(entry.resume);
+          } }) : null,
+          el("button", { class: "mini", type: "button", text: "הורדה", onclick: function () { download(d); } }),
+          el("button", { class: "mini ghost", type: "button", text: "מחיקה", onclick: function () {
+            if (!root.confirm("למחוק את התכנית מהדפדפן הזה?")) return;
+            var list = loadSaved(); list.splice(i, 1);
+            try { writeSaved(list); } catch (e) { /* storage off */ }
+            draw();
+          } })
+        ])]));
+    });
+    return { n: saved.length, ul: ul };
   }
 
   function followupPanel(issues) {
@@ -2487,7 +2524,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       el("textarea", { value: plan.clinician_note, oninput: function (e) { plan.clinician_note = e.target.value; plan.dirty = true; } })]));
 
     var reds = issues.filter(function (i) { return i.sev === "red"; });
-    var status = el("span", { class: "progress", role: "status" });
+    var status = el("span", { class: "progress", role: "status", id: "tx-save-status" });
     var out = el("pre", { class: "json", hidden: true });
     function doc() { return exportPlan(T.checkSafety(plan, ctx.state.patient, constraints())); }
     var buttons = el("div", { class: "answers" }, [
@@ -2501,16 +2538,18 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
           return;
         }
         var saved = loadSaved();
-        saved.unshift(d);
-        try { root.localStorage.setItem(STORE, JSON.stringify(saved.slice(0, 50))); status.textContent = "נשמר בדפדפן הזה (" + Math.min(saved.length, 50) + " תכניות). להעברה למערכת אחרת הורידו JSON."; }
+        plan.dirty = false;
+        saved.unshift({ doc: d, resume: root.TCMInterviewUI ? root.TCMInterviewUI.resumable() : null });
+        try {
+          writeSaved(saved);
+          if (root.TCMInterviewUI) root.TCMInterviewUI.clearDraft();
+          draw();
+          var st = document.querySelector("#tx-save-status");
+          if (st) st.textContent = "נשמר בדפדפן הזה בביקור " + (d.visit_id || "") + ". אפשר לפתוח אותו שוב מהרשימה 'תכניות שמורות'.";
+        }
         catch (e) { status.textContent = "הדפדפן לא מאפשר שמירה מקומית. הורידו את התכנית כ-JSON."; }
       } }),
-      el("button", { class: "btn ghost", type: "button", text: "הורדת JSON", onclick: function () {
-        var d = doc();
-        var blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
-        var a = el("a", { href: URL.createObjectURL(blob), download: "treatment_plan_" + d.created_at.slice(0, 10) + ".json" });
-        document.body.appendChild(a); a.click(); a.remove();
-      } }),
+      el("button", { class: "btn ghost", type: "button", text: "הורדת JSON", onclick: function () { download(doc()); } }),
       el("button", { class: "btn ghost", type: "button", text: "העתקת סיכום", onclick: function () {
         var text = planText(doc());
         out.hidden = false; out.textContent = text;
@@ -2521,19 +2560,16 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     p.appendChild(buttons);
     p.appendChild(status);
     p.appendChild(out);
-    var saved = loadSaved();
-    if (saved.length) {
-      p.appendChild(el("details", {}, [el("summary", { text: "תכניות שמורות בדפדפן הזה (" + saved.length + ")" }),
-        el("ul", { class: "ev" }, saved.map(function (d) {
-          return el("li", { text: d.created_at.slice(0, 16).replace("T", " ") + " · " + d.patterns.map(function (x) { return x.name; }).join("; ") });
-        }))]));
-    }
+    var sl = savedList();
+    if (sl.n) p.appendChild(el("details", { open: "" }, [el("summary", { text: "תכניות שמורות בדפדפן הזה (" + sl.n + ")" }), sl.ul]));
     var decided = Object.keys(plan.decisions).length;
     if (decided) p.appendChild(el("p", { class: "hint", text: decided + " החלטות על קישורים (אישור או דחייה) נכללות בקובץ ה-JSON, כדי שאפשר יהיה להכניס אותן למאגר." }));
     return p;
   }
 
-  root.TCMTreatmentUI = { render: render, getPlan: function () { return plan; }, reset: function () { plan = null; userPicked = false; } };
+  root.TCMTreatmentUI = { render: render, getPlan: function () { return plan; }, reset: function () { plan = null; userPicked = false; },
+    // a plan kept in a draft or a saved entry; its suggestions are recomputed on the next render
+    restore: function (p) { plan = p; plan.restored = true; plan.sugg = T.suggest(p.patterns, []); userPicked = true; } };
 })(typeof window !== "undefined" ? window : this);
 
 </script>
@@ -2632,6 +2668,65 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
   function enter(fn) {
     hist.push({ snap: JSON.stringify(state), n: chat.children.length, fn: fn });
     fn();
+    saveDraft();
+  }
+
+  // ---- visit id and draft (6.1, 6.2) ----
+  // Every interview gets a random visit id (R-XXXXXXXX, as on the clinic server). Until there is a
+  // server, the interview, the tongue and pulse and the plan being edited are kept as a draft in this
+  // browser after every step, so a reload offers to continue. The draft is removed when the plan is
+  // saved or a new interview starts. (Not encrypted: on a shared computer, finish or discard it.)
+  var DRAFT = "dots-draft.v1";
+  function newVisitId() {
+    var abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", out = "R-";
+    var r = new Uint8Array(8);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(r) : r.forEach(function (x, i) { r[i] = Math.random() * 256; });
+    r.forEach(function (x) { out += abc[x % abc.length]; });
+    return out;
+  }
+  function chatHtml() {
+    var c = chat.cloneNode(true);
+    Array.prototype.forEach.call(c.querySelectorAll(".panel"), function (x) { x.remove(); });
+    return c.innerHTML;
+  }
+  function saveDraft() {
+    if (PATIENT || scenario || recordId || !state || state.restoring) return;
+    var p = state.patient || {};
+    if (step === "intake" && !p.sex && !p.age) return;
+    var tx = window.TCMTreatmentUI && window.TCMTreatmentUI.getPlan();
+    var planCopy = null;
+    if (tx) { planCopy = {}; Object.keys(tx).forEach(function (k) { if (k !== "sugg") planCopy[k] = tx[k]; }); }
+    try {
+      localStorage.setItem(DRAFT, JSON.stringify({ saved_at: new Date().toISOString(), step: step, state: state,
+        objective: objective, plan: planCopy, chat: chatHtml() }));
+    } catch (e) { /* storage off or full: no draft */ }
+  }
+  function readDraft() { try { return JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch (e) { return null; } }
+  function clearDraft() { try { localStorage.removeItem(DRAFT); } catch (e) { /* storage off */ } }
+  var STEP_FN = {};   // filled below, once the step functions exist
+  function resume(d, toClinician) {
+    if (window.TCMTreatmentUI) window.TCMTreatmentUI.reset();
+    state = d.state;
+    objective = d.objective || { tongue: null, pulse: null };
+    scenario = null;
+    current = null;
+    hist = [];
+    chat.innerHTML = d.chat || "";
+    Array.prototype.forEach.call(chat.querySelectorAll(".resume-offer"), function (x) { x.remove(); });
+    step = d.step;
+    if (d.plan && window.TCMTreatmentUI && window.TCMTreatmentUI.restore) window.TCMTreatmentUI.restore(d.plan);
+    if (STEP_FN[step] && !toClinician) { enter(STEP_FN[step]); return; }
+    showTab("clin");
+  }
+  function offerResume(d) {
+    var when = new Date(d.saved_at);
+    var box = el("div", { class: "panel resume-offer", role: "alert" }, [
+      el("b", { text: "נמצא ראיון שלא הסתיים" + (d.state && d.state.visit_id ? " (" + d.state.visit_id + ")" : "") + ", מ-" + when.toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" }) + ". להמשיך?" }),
+      el("div", { class: "answers" }, [
+        el("button", { class: "btn", type: "button", text: "המשך מאותה נקודה", onclick: function () { box.remove(); resume(d); } }),
+        el("button", { class: "btn no", type: "button", text: "התחלה מחדש", onclick: function () { box.remove(); clearDraft(); } })
+      ])]);
+    chat.insertBefore(box, chat.firstChild);
   }
   function back() {
     hist.pop();
@@ -2678,6 +2773,8 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     objective = { tongue: null, pulse: null };
     scenario = null;
     hist = [];
+    clearDraft();
+    state.visit_id = newVisitId();
     enter(intake);
   }
 
@@ -3099,7 +3196,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     if (!state || PATIENT) return;
     E.setObjective(state, "tongue", objective.tongue);
     E.setObjective(state, "pulse", objective.pulse);
-    var rep = E.report(state, { session_id: recordId || "proto_session" });
+    var rep = E.report(state, { session_id: recordId || state.visit_id || "proto_session" });
     clin.textContent = "";
     if (step === "halted" || state.halted) {
       clin.appendChild(haltedView(rep));
@@ -3208,6 +3305,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     children.push(el("details", {}, [el("summary", { text: "DiagnosticReport (JSON)" }), el("div", { class: "row", style: "margin:8px 0" }, [copy]), pre]));
     children.forEach(function (c) { if (c) clin.appendChild(c); });
     if (txSection) window.TCMTreatmentUI.render(txSection, { report: rep, state: state, featById: E.featById });
+    saveDraft();
   }
 
   // ---- tabs and demo ----
@@ -3396,6 +3494,17 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     },
     closeRecord: function () { recordId = null; start(); renderClinician(); },
     recordId: function () { return recordId; },
+    visitId: function () { return recordId || (state && state.visit_id) || null; },
+    saveDraft: function () { saveDraft(); },
+    clearDraft: clearDraft,
+    // a snapshot to keep with a saved plan, so the plan can be opened again (6.1)
+    resumable: function () {
+      var tx = window.TCMTreatmentUI && window.TCMTreatmentUI.getPlan();
+      var planCopy = null;
+      if (tx) { planCopy = {}; Object.keys(tx).forEach(function (k) { if (k !== "sugg") planCopy[k] = tx[k]; }); }
+      return JSON.parse(JSON.stringify({ saved_at: new Date().toISOString(), step: "done", state: state, objective: objective, plan: planCopy, chat: chatHtml() }));
+    },
+    openSaved: function (d) { if (recordId) { recordId = null; window.dispatchEvent(new Event("tcm:record-closed")); } resume(d, true); },
     snapshot: function () {
       renderClinician();
       return { state: JSON.parse(JSON.stringify(state)), objective: JSON.parse(JSON.stringify(objective)),
@@ -3404,7 +3513,13 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
   };
 
   document.body.classList.toggle("dev", DEV);
+  STEP_FN = { intake: intake, redflags: redFlags, meds: meds, complaint: complaint, questions: ask };
+  var pending = readDraft();
   start();
+  if (pending) {
+    try { localStorage.setItem(DRAFT, JSON.stringify(pending)); } catch (e) { /* storage off */ }
+    offerResume(pending);
+  }
   renderClinician();
 })();
 
