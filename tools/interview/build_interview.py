@@ -347,6 +347,7 @@ def build_data():
     apply_record_stats(links, features)
     out_syndromes = []
     for syn in syndromes:
+        sex = pattern_sex(syn)
         gb_only = bool(gb_code(syn))
         out_syndromes.append({
             "id": syn["syndrome_id"],
@@ -365,6 +366,7 @@ def build_data():
             "status": syn.get("status", "draft"),
             "links": links[syn["syndrome_id"]],
             **({"prior": GB_ONLY_PRIOR} if gb_only else {}),
+            **({"sex": sex} if sex else {}),
         })
     out_features = [{k: v for k, v in f.items() if k not in ("en", "zh")} for f in features]
     decisions, head = approvals.load_export(DECISIONS)
@@ -380,6 +382,23 @@ def build_data():
         "syndromes": out_syndromes,
         "approvals": summary,
     }
+
+
+# Patterns that only fit one sex, read from the Chinese name (usability review 1.5): the essence
+# chamber (精室) and the testes (睾) are male; the uterus (胞宫, 蕴胞/阻胞 but not 胞睑, the eyelid),
+# the Chong and Ren vessels (冲任) and harm to the fetus (伤胎) are female, as is the uterus category.
+# Structural tags for filtering, not clinical weights; the engine leaves them out for the other sex.
+MALE_ONLY = re.compile(r"精室|睾")
+FEMALE_ONLY = re.compile(r"胞宫|胞宮|蕴胞|蘊胞|阻胞证|冲任|衝任|伤胎|傷胎")
+
+
+def pattern_sex(syn):
+    zh = syn.get("name_zh", "")
+    if MALE_ONLY.search(zh):
+        return "M"
+    if FEMALE_ONLY.search(zh) or syn["syndrome_id"].startswith("SYN.UT."):
+        return "F"
+    return None
 
 
 def write_js(data, path):

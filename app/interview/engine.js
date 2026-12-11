@@ -186,7 +186,12 @@
       var yesWeight = yes.length;
       // state.gbPatterns === false leaves out the GB/T 16751.2 patterns WHO 2022 does not list.
       // A pattern the clinician rejected in the approval tab (status "rejected", build_interview.py) is never ranked.
-      var pool = syndromes.filter(function (s) { return s.status !== "rejected" && (state.gbPatterns !== false || s.prior === undefined); });
+      // A pattern tagged for one sex (精室 male, 胞宫/冲任 female; build_interview.py) is left out for the other.
+      var sex = state.patient && state.patient.sex;
+      var pool = syndromes.filter(function (s) {
+        return s.status !== "rejected" && (state.gbPatterns !== false || s.prior === undefined) &&
+          !(s.sex && (sex === "F" || sex === "M") && s.sex !== sex);
+      });
       var ranked = pool.map(function (s) {
         var P = 0, D = 0, L = 0, supporting = [], contradicting = [], missing = [];
         s.links.forEach(function (l) {

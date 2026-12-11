@@ -9,7 +9,8 @@
   var PATIENT_POINT_BONUS = 0.6;     // per patient finding a point's indications list
   var PATIENT_FORMULA_BONUS = 0.4;   // per patient finding a formula's clauses describe
   var SECOND_PATTERN_SHARE = 0.6;    // a second selected pattern counts this much
-  var DEFAULT_POINTS = 6, DEFAULT_SHIATSU = 5;
+  var DEFAULT_POINTS = 6;
+  var POINT_SHARE = 0.5;   // DRAFT default for preselection only, not a clinical weight
   var BLOOD_MOVING = /活血|破血|破宿血|逐瘀|散瘀|祛瘀|去瘀|化瘀|行血|破瘀|通经|通經/;   // DRAFT heuristic, no source: checked against anticoagulants
   // PubMed safety topics (tools/ingest/pubmed.py): Hebrew name, and whether the topic needs a matching
   // medication or background flag (otherwise: pregnancy status) before it is shown.
@@ -130,11 +131,12 @@
         followup: { interval: "week", sessions: "", notes_he: "" },
         decisions: {}, clinician_note: "", dirty: false
       };
-      sugg.points.filter(function (p) { return !blocked(p.id); }).slice(0, DEFAULT_POINTS).forEach(function (p) {
+      // Preselected: at most DEFAULT_POINTS, and only those scoring at least POINT_SHARE of the best
+      // suggestion (usability review 5.1: weak matches were ticked too). The rest stay one click away.
+      // Shiatsu is a per-point switch now (5.3), so nothing is preselected for it.
+      var best = sugg.points.length ? sugg.points[0].score || 0 : 0;
+      sugg.points.filter(function (p) { return !blocked(p.id) && (p.score || 0) >= best * POINT_SHARE; }).slice(0, DEFAULT_POINTS).forEach(function (p) {
         plan.points.push({ id: p.id, technique: "even", moxa: false, note: "", origin: "suggested" });
-      });
-      sugg.points.filter(function (p) { return !blocked(p.id) && shiatsuAllowed(p.id); }).slice(0, DEFAULT_SHIATSU).forEach(function (p) {
-        plan.shiatsu.push({ id: p.id, note: "", origin: "suggested" });
       });
       if (formula) setFormula(plan, formula);
       return plan;
@@ -511,7 +513,7 @@
     body.appendChild(herbsPanel(issues));
 
     // 6. shiatsu
-    body.appendChild(shiatsuPanel(issues));
+    // shiatsu is a switch on each chosen point (pointsPanel), not a second list
 
     // 7. the plan's points on the figure (acupuncture and shiatsu together)
     var planMap = mapBlock("plan", plan.points.map(function (x) { return x.id; }), plan.shiatsu.map(function (x) { return x.id; }), true,
@@ -740,6 +742,20 @@
   function pointRow(s, list, kind, issues) {
     var pt = tx.points[s.id];
     var item = list.filter(function (x) { return x.id === s.id; })[0];
+    // In the points list a chosen point is either needled (plan.points) or pressed (plan.shiatsu).
+    var pressed = false;
+    if (kind === "points") {
+      item = plan.points.filter(function (x) { return x.id === s.id; })[0];
+      if (!item) { item = plan.shiatsu.filter(function (x) { return x.id === s.id; })[0]; pressed = !!item; }
+      list = pressed ? plan.shiatsu : plan.points;
+    }
+    var pressToggle = kind === "points" && item && T.shiatsuAllowed(s.id) ? el("label", { class: "opt" }, [
+      el("input", { type: "checkbox", checked: pressed, onchange: function (e) {
+        list.splice(list.indexOf(item), 1);
+        if (e.target.checked) plan.shiatsu.push({ id: s.id, note: item.note || "", origin: item.origin });
+        else plan.points.push({ id: s.id, technique: "even", moxa: false, note: item.note || "", origin: item.origin });
+        touch();
+      } }), "לחיצה במקום מחט (שיאצו)"]) : null;
     var sev = riskClass(issues, s.id);
     var from = s.from || [];
     var actions = [].concat.apply([], from.map(function (f) { return f.actions; }));
@@ -769,8 +785,9 @@
         s.score !== undefined ? el("span", { class: "id", text: "ציון " + s.score.toFixed(1) }) : el("span", { class: "id", text: "נוספה ידנית" }),
         s.from ? decisionButtons(kind === "points" ? "point" : "shiatsu", s.id) : null])
     ]));
-    if (item && kind === "points") {
+    if (item && kind === "points" && !pressed) {
       row.appendChild(el("div", { class: "row" }, [
+        pressToggle,
         el("select", { "aria-label": "טכניקה", onchange: function (e) { item.technique = e.target.value; touch(); } },
           Object.keys(TECH).map(function (k) { return el("option", { value: k, text: TECH[k], selected: item.technique === k }); })),
         el("label", { class: "opt" }, [el("input", { type: "checkbox", checked: item.moxa, onchange: function (e) { item.moxa = e.target.checked; touch(); } }), "מוקסה"]),
@@ -778,6 +795,7 @@
       ]));
     } else if (item) {
       row.appendChild(el("div", { class: "row" }, [
+        pressToggle,
         el("input", { type: "text", class: "note", placeholder: "הערה (לחץ, משך, תרגול בבית)", value: item.note, oninput: function (e) { item.note = e.target.value; plan.dirty = true; } })
       ]));
     }
@@ -788,7 +806,7 @@
     if (why.length) row.appendChild(el("div", { class: "why" }, why));
     row.appendChild(el("details", {}, [el("summary", { text: "מיקום והתוויות" }),
       el("div", { class: "src" }, [pt.loc]), el("div", { class: "src" }, [pt.ind]),
-      pt.needle && kind === "points" ? el("div", { class: "src" }, [pt.needle]) : null,
+      pt.needle && kind === "points" && !pressed ? el("div", { class: "src" }, [pt.needle]) : null,
       el("div", { class: "hint" }, [pt.src + " ", srcLink(pt.src), pt.zjdc ? " · " + I.books(pt.zjdc) + " " : null, pt.zjdc ? srcLink(pt.zjdc) : null])]));
     return row;
   }
@@ -831,10 +849,11 @@
   }
 
   function pointsPanel(issues) {
-    var p = el("div", { class: "panel" }, [el("h3", { text: "נקודות דיקור (" + plan.points.length + " נבחרו)" }),
+    var p = el("div", { class: "panel" }, [el("h3", { text: "נקודות (" + plan.points.length + " לדיקור" + (plan.shiatsu.length ? ", " + plan.shiatsu.length + " ללחיצה" : "") + ")" }),
       el("p", { class: "hint", text: "הצעות לפי פעולות הנקודה ב-AcuAtlas שמטפלות באותו איבר ובאותה הפרעה, ולפי ההתוויות ב-AcuAtlas ובג'ן ג'יו דא צ'נג (针灸大成, 1601) שתואמות את ממצאי התבנית והמטופל." })]);
     if (!plan.sugg.points.length) p.appendChild(el("p", { class: "empty", text: "אין הצעות נקודות לתבנית הזו במאגר." }));
-    splitList(p, plan.sugg.points, plan.points, "points", issues);
+    p.appendChild(el("p", { class: "hint", text: "בכל נקודה שנבחרה אפשר לסמן 'לחיצה במקום מחט'. נקודות סביב העין, הפטמה והטבור אינן לחיצה. כללי ההיריון חלים גם על לחיצה." }));
+    splitList(p, plan.sugg.points, plan.points.concat(plan.shiatsu), "points", issues);
     p.appendChild(addBox("הוספת נקודה לפי קוד (למשל LR3)", pointsList(), function (id) {
       if (!plan.points.some(function (x) { return x.id === id; })) plan.points.push({ id: id, technique: "even", moxa: false, note: "", origin: "added" });
       touch();
@@ -931,7 +950,7 @@
       var herb = tx.herbs[h.id] || { zh: h.id, py: "" };
       var sev = riskClass(issues, h.id);
       tb.appendChild(el("tr", { class: sev ? "risk-" + sev : "" }, [
-        el("td", {}, [el("b", { text: I.heOr(herb.zh) }), " ", zh(herb.zh + " " + herb.py), " ", warnLink(issues, h.id)]),
+        el("td", {}, [el("b", { text: I.heOr(herb.zh) }), " ", zh(herb.zh + " " + herb.py), " ", kindTag(h.id), warnLink(issues, h.id)]),
         el("td", {}, h.dose_original ? [I.heOr(h.dose_original), " ", zh(h.dose_original)] : []),
         el("td", {}, [el("input", { type: "number", min: "0", step: "0.5", inputmode: "decimal", class: "gram", "aria-label": "גרם " + herb.zh, value: h.dose_g,
           oninput: function (e) { h.dose_g = e.target.value === "" ? "" : Number(e.target.value); plan.dirty = true; },
@@ -944,12 +963,17 @@
     if (plan.herbs.length) p.appendChild(el("div", { class: "scroll" }, [table]));
 
     if (plan.sugg.herbs.length) {
-      var det = el("details", { open: "" }, [el("summary", { text: "צמחים בודדים שפעולתם בבן צאו ביי יאו (本草備要) תואמת את עקרון הטיפול (" + plan.sugg.herbs.length + ")" })]);
-      det.appendChild(el("ul", { class: "ev" }, plan.sugg.herbs.map(function (s) {
+      // Protected species, minerals and animal products are hidden unless asked for (1.7).
+      var hidden = plan.sugg.herbs.filter(function (s) { return herbKind(s.id); });
+      var shownHerbs = showAllHerbs ? plan.sugg.herbs : plan.sugg.herbs.filter(function (s) { return !herbKind(s.id); });
+      var det = el("details", { open: "" }, [el("summary", { text: "צמחים בודדים שפעולתם בבן צאו ביי יאו (本草備要) תואמת את עקרון הטיפול (" + shownHerbs.length + ")" })]);
+      if (hidden.length) det.appendChild(el("label", { class: "opt" }, [el("input", { type: "checkbox", checked: showAllHerbs, onchange: function (e) { showAllHerbs = e.target.checked; draw(); } }),
+        "הצגה גם של " + hidden.length + " מינים מוגנים, מינרלים ומוצרים מן החי"]));
+      det.appendChild(el("ul", { class: "ev" }, shownHerbs.map(function (s) {
         var herb = tx.herbs[s.id];
         var acts = [].concat.apply([], s.from.map(function (x) { return x.actions; }));
         var inPlan = plan.herbs.some(function (h) { return h.id === s.id; });
-        return el("li", {}, [el("b", { text: I.heOr(herb.zh) }), " ", zh(herb.zh + " " + herb.py), " ", approvedMark(s),
+        return el("li", {}, [el("b", { text: I.heOr(herb.zh) }), " ", zh(herb.zh + " " + herb.py), " ", kindTag(s.id), approvedMark(s),
           quote(acts.join("，"), herb.src, I.books(herb.src).replace(/ \(.*$/, ""), acts),
           " ",
           inPlan ? el("span", { class: "id", text: "במרשם" }) : el("button", { class: "mini", type: "button", text: "הוספה למרשם", onclick: function () {
@@ -965,6 +989,27 @@
       touch();
     }));
     return p;
+  }
+
+  // "protected" (an endangered or legally protected animal), "mineral" or "animal", from the Bencao
+  // Beiyao section (金石水土部, 禽獸部, 鱗介魚蟲部, 人部) or, for herbs from the Shanghan/Jingui formulas
+  // that have no section, from the lists below. Null for plants.
+  var PROTECTED = /^(虎骨|犀角|羚羊角|麝香|熊膽|象皮|穿山甲|龜板|蛤蚧|玳瑁|海馬)$/;
+  var ANIMAL_NO_SECTION = /^(水蛭|虻蟲|文蛤|雞子黃|雞子|豬膚|豬膽汁|蠐螬|䗪蟲|蜘蛛)$/;
+  var MINERAL_NO_SECTION = /^(鉛丹)$/;
+  var showAllHerbs = false;
+  function herbKind(id) {
+    var h = tx.herbs[id];
+    if (!h) return null;
+    if (PROTECTED.test(h.zh)) return "protected";
+    if (/金石水土部/.test(h.src || "") || MINERAL_NO_SECTION.test(h.zh)) return "mineral";
+    if (/禽獸部|鱗介魚蟲部|人部/.test(h.src || "") || ANIMAL_NO_SECTION.test(h.zh)) return "animal";
+    return null;
+  }
+  function kindTag(id) {
+    var k = herbKind(id);
+    if (!k) return null;
+    return el("span", { class: "kind-tag " + k, text: k === "protected" ? "מין מוגן" : k === "mineral" ? "מינרל" : "מן החי" });
   }
 
   function exportPlan(issues) {
