@@ -235,7 +235,8 @@
       view.hidden = true;
       tab.setAttribute("aria-selected", "false");
       document.querySelectorAll(".pm-view").forEach(function (v) { v.hidden = true; });
-      window.TCMInterviewUI.loadRecord(rid, withAlerts(src.state, r[1].alerts), rec.review ? src.objective : null);
+      var editor = rec.plan && rec.plan.data && rec.plan.data.editor;   // the last saved plan, back in the editor
+      window.TCMInterviewUI.loadRecord(rid, withAlerts(src.state, r[1].alerts), rec.review ? src.objective : null, editor);
       renderBar(r[1].alerts.length ? "בתיק יש " + r[1].alerts.length + " התראות קבועות, והן נכנסו לבדיקת הבטיחות." : "");
     });
   }

@@ -1427,6 +1427,17 @@ window.TCM_KB = {"schema_version":"interview_kb.v1","kb_version":"kb_v0","defaul
         src.appendChild(el("div", { class: "src zh" }, [d.source_text.gb_zh]));
       }
       card.appendChild(src);
+      // Patterns below the first two start folded to their heading, to shorten the page (7).
+      if (d.rank > 2) {
+        card.classList.add("folded");
+        var tog = el("button", { class: "mini ghost dx-fold", type: "button", text: "פרטים", "aria-expanded": "false" });
+        tog.addEventListener("click", function () {
+          var f = card.classList.toggle("folded");
+          tog.textContent = f ? "פרטים" : "קיפול";
+          tog.setAttribute("aria-expanded", String(!f));
+        });
+        card.querySelector(".dx-head").appendChild(tog);
+      }
       return card;
     });
     var toAsk = whatToAsk(rep.differential);
@@ -1653,7 +1664,7 @@ window.TCM_KB = {"schema_version":"interview_kb.v1","kb_version":"kb_v0","defaul
     showTab: showTab,
     restart: start,
     // records.js: open a saved record in the clinician view, and read back what to save.
-    loadRecord: function (rid, saved, obj) {
+    loadRecord: function (rid, saved, obj, planEditor) {
       if (window.TCMTreatmentUI) window.TCMTreatmentUI.reset();
       chat.textContent = "";
       state = E.newState({});
@@ -1668,6 +1679,7 @@ window.TCM_KB = {"schema_version":"interview_kb.v1","kb_version":"kb_v0","defaul
       step = state.halted ? "halted" : "done";
       (state.transcript || []).forEach(function (t) { say(t.text, t.role === "patient" ? "pt" : "sys"); });
       if (state.halted) emergency();
+      if (planEditor && window.TCMTreatmentUI && window.TCMTreatmentUI.restore) window.TCMTreatmentUI.restore(JSON.parse(JSON.stringify(planEditor)));
       showTab("clin");
     },
     closeRecord: function () { recordId = null; start(); renderClinician(); },

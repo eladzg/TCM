@@ -461,6 +461,9 @@ body.locked section:not(#view-patient):not(#intro) { display: none !important; }
 .why-drawer[open] { display: block; }
 .why-body { display: grid; gap: 2px; padding: 6px 10px; margin-top: 4px; border-radius: 10px; background: var(--paper, transparent); }
 .chip-x { margin-inline-start: 6px; background: none; border: 0; color: inherit; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 2px; }
+.dx.folded > :not(.dx-head):not(.bar) { display: none; }
+.dx-fold { margin-inline-start: auto; }
+.calib-toggle { font-size: .85rem; }
 </style>
 </head>
 <body>
@@ -1886,7 +1889,21 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     if (root.TCMInterviewUI && root.TCMInterviewUI.saveDraft) root.TCMInterviewUI.saveDraft();
   }
 
+  // Approving or rejecting a suggestion's link is calibration of the knowledge base, not part of the
+  // work with a patient (usability review 5.2), so the buttons show only in calibration mode.
+  var calib = false;
+  try { calib = root.localStorage.getItem("dots-calib") === "1"; } catch (e) { /* storage off */ }
+  function calibToggle() {
+    var n = plan ? Object.keys(plan.decisions).length : 0;
+    return el("label", { class: "opt calib-toggle", title: "אישור או דחייה של הקישור בין התבנית לכל הצעה, לשיפור המאגר. נשמר בקובץ ה-JSON ובלשונית האישור הקליני." }, [
+      el("input", { type: "checkbox", checked: calib, onchange: function (e) {
+        calib = e.target.checked;
+        try { root.localStorage.setItem("dots-calib", calib ? "1" : "0"); } catch (x) { /* storage off */ }
+        draw();
+      } }), "מצב כיול" + (n ? " (" + n + " החלטות)" : "")]);
+  }
   function decisionButtons(kind, id) {
+    if (!calib) return null;
     var key = plan.patterns[0] + "|" + kind + "|" + id;
     var cur = plan.decisions[key];
     function set(v) { if (cur === v) delete plan.decisions[key]; else plan.decisions[key] = v; touch(); }
@@ -1921,6 +1938,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var body = document.getElementById("tx-body");
     if (!body) return;
     body.textContent = "";
+    body.appendChild(el("div", { class: "aside-row" }, [calibToggle()]));
     var sugg = plan.sugg;
     var issues = T.checkSafety(plan, ctx.state.patient, constraints());
 
@@ -2387,7 +2405,14 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       fr.appendChild(el("div", { class: "flag amber" }, ["נבחר למרות צמח אסור בהיריון. הסיבה שנרשמה: ", el("bdi", { text: plan.formula_override.reason_he })]));
     }
     p.appendChild(fr);
-    if (!plan.sugg.formulas.length) p.appendChild(el("p", { class: "empty", text: "לא נמצא במאגר מרשם קלאסי שמתאים לתבנית הזו. אפשר לבנות מרשם מהצמחים המוצעים למטה." }));
+    if (!plan.sugg.formulas.length) p.appendChild(el("p", { class: "empty", text: "אין במאגר מרשם קלאסי לתבנית הזו (המאגר כולל את שאנג האן לון, ג'ין גוויי יאו לואה ויי פאנג ג'י ג'יה). אפשר לכתוב מרשם בסיס חופשי למטה, או לבנות מרשם מהצמחים המוצעים." }));
+    // A base formula the knowledge base does not hold (5.4), typed by the clinician and saved with the plan.
+    if (!plan.formula_id) {
+      p.appendChild(el("label", { class: "field" }, ["מרשם בסיס חופשי (לא מהמאגר)",
+        el("input", { type: "text", class: "note", value: plan.free_formula_he || "", placeholder: "למשל: 天麻钩藤饮 טיאן מא גואו טנג יין, לפי שיקולך",
+          oninput: function (e) { plan.free_formula_he = e.target.value; plan.dirty = true; } })]));
+      if (plan.free_formula_he) p.appendChild(el("p", { class: "hint", text: "מרשם שלא מהמאגר לא נבדק מול כללי הבטיחות. הוסיפו את הצמחים שלו לטבלה כדי שייבדקו." }));
+    }
 
     var sel = plan.sugg.formulas.filter(function (s) { return s.id === plan.formula_id; })[0];
     if (plan.formula_id) {
@@ -2494,6 +2519,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       },
       acupuncture: plan.points.map(function (p) { return { point_id: p.id, technique: p.technique, moxa: p.moxa, note_he: p.note, origin: p.origin }; }),
       herbal: {
+        free_formula_he: !plan.formula_id && plan.free_formula_he ? plan.free_formula_he : null,
         base_formula: plan.formula_id ? { formula_id: plan.formula_id, zh: tx.formulas[plan.formula_id].zh, he: I.he(tx.formulas[plan.formula_id].zh) || null, source: tx.formulas[plan.formula_id].src,
           pregnancy_override: plan.formula_override && plan.formula_override.formula_id === plan.formula_id ? plan.formula_override : null } : null,
         herbs: plan.herbs.map(function (h) { return { herb_id: h.id, zh: (tx.herbs[h.id] || {}).zh, he: I.he((tx.herbs[h.id] || {}).zh) || null, dose_original: h.dose_original || null, dose_g: h.dose_g === "" ? null : h.dose_g, note_he: h.note, origin: h.origin }; })
@@ -2593,6 +2619,9 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
         // A record opened from the clinic server (records.js): the plan goes to that record, encrypted.
         if (root.TCMRecords && root.TCMRecords.active()) {
           status.textContent = "שומר בתיק…";
+          // the editor's own plan goes with it, so opening the record brings the plan back for editing
+          d.editor = {}; Object.keys(plan).forEach(function (k) { if (k !== "sugg") d.editor[k] = plan[k]; });
+          d.editor.dirty = false;
           root.TCMRecords.savePlan(d).then(function (msg) { status.textContent = msg; }, function (e) { status.textContent = "השמירה בתיק נכשלה: " + e.message; });
           return;
         }
@@ -3368,6 +3397,17 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
         src.appendChild(el("div", { class: "src zh" }, [d.source_text.gb_zh]));
       }
       card.appendChild(src);
+      // Patterns below the first two start folded to their heading, to shorten the page (7).
+      if (d.rank > 2) {
+        card.classList.add("folded");
+        var tog = el("button", { class: "mini ghost dx-fold", type: "button", text: "פרטים", "aria-expanded": "false" });
+        tog.addEventListener("click", function () {
+          var f = card.classList.toggle("folded");
+          tog.textContent = f ? "פרטים" : "קיפול";
+          tog.setAttribute("aria-expanded", String(!f));
+        });
+        card.querySelector(".dx-head").appendChild(tog);
+      }
       return card;
     });
     var toAsk = whatToAsk(rep.differential);
@@ -3594,7 +3634,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     showTab: showTab,
     restart: start,
     // records.js: open a saved record in the clinician view, and read back what to save.
-    loadRecord: function (rid, saved, obj) {
+    loadRecord: function (rid, saved, obj, planEditor) {
       if (window.TCMTreatmentUI) window.TCMTreatmentUI.reset();
       chat.textContent = "";
       state = E.newState({});
@@ -3609,6 +3649,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       step = state.halted ? "halted" : "done";
       (state.transcript || []).forEach(function (t) { say(t.text, t.role === "patient" ? "pt" : "sys"); });
       if (state.halted) emergency();
+      if (planEditor && window.TCMTreatmentUI && window.TCMTreatmentUI.restore) window.TCMTreatmentUI.restore(JSON.parse(JSON.stringify(planEditor)));
       showTab("clin");
     },
     closeRecord: function () { recordId = null; start(); renderClinician(); },
@@ -4596,7 +4637,8 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       view.hidden = true;
       tab.setAttribute("aria-selected", "false");
       document.querySelectorAll(".pm-view").forEach(function (v) { v.hidden = true; });
-      window.TCMInterviewUI.loadRecord(rid, withAlerts(src.state, r[1].alerts), rec.review ? src.objective : null);
+      var editor = rec.plan && rec.plan.data && rec.plan.data.editor;   // the last saved plan, back in the editor
+      window.TCMInterviewUI.loadRecord(rid, withAlerts(src.state, r[1].alerts), rec.review ? src.objective : null, editor);
       renderBar(r[1].alerts.length ? "בתיק יש " + r[1].alerts.length + " התראות קבועות, והן נכנסו לבדיקת הבטיחות." : "");
     });
   }
