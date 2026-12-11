@@ -39,13 +39,26 @@
     p.scrollIntoView({ block: "nearest" });
     return p;
   }
-  function showUnderstood(findings) {
+  // The findings read from free text. With editable set (the patient's own description), each chip
+  // can be removed, so a wrong reading does not stay in the answers (2.5).
+  function showUnderstood(findings, editable) {
     if (!findings.length) return;
     var box = el("div", { class: "understood" });
     findings.forEach(function (f) {
-      box.appendChild(el("span", { class: "chip" + (f.value ? "" : " neg"), text: E.featById[f.feature].label_he }));
+      var chip = el("span", { class: "chip" + (f.value ? "" : " neg"), text: E.featById[f.feature].label_he });
+      if (editable) {
+        chip.appendChild(el("button", { class: "chip-x", type: "button", "aria-label": "הסרה: " + E.featById[f.feature].label_he, text: "×",
+          onclick: function () { delete state.answers[f.feature]; chip.remove(); saveDraft(); } }));
+      }
+      box.appendChild(chip);
     });
     chat.appendChild(box);
+  }
+  // How long it has been going on, as the patient wrote it ("כבר חודשיים", "מזה 3 שבועות"). Shown to
+  // the clinician next to the findings; not scored.
+  function duration(text) {
+    var m = String(text).match(/(?:כבר|מזה|במשך|בערך|כמעט|לפני)?\s*(?:(?:\d+|כמה|חצי|שלושה|ארבעה|חמישה|שישה|שלוש|ארבע|חמש|שש)\s+(?:ימים|שבועות|חודשים|שנים|יום|שבוע|חודש|שנה)|יומיים|יום|שבועיים|שבוע|חודשיים|חודש|שנתיים|שנה)(?:\s+וחצי)?/);
+    return m && /כבר|מזה|במשך|בערך|כמעט|לפני|\d|כמה|יומיים|שבועיים|חודשיים|שנתיים|ימים|שבועות|חודשים|שנים/.test(m[0]) ? m[0].trim() : null;
   }
   // The emergency message, with "101" as a link that dials it on a phone.
   function emergency() {
@@ -343,7 +356,11 @@
       say(v, "pt");
       var r = E.ingestText(state, v, "chief_complaint");
       if (r.halted) return halt();
-      showUnderstood(r.findings);
+      var dur = duration(v);
+      if (dur) state.patient.duration_he = dur;
+      var yes = r.findings.filter(function (x) { return x.value; }).map(function (x) { return E.featById[x.feature].label_he; });
+      if (yes.length) say("הבנתי: " + yes.join(", ") + (dur ? ", " + dur : "") + ". אם משהו לא נכון, אפשר להסיר אותו בלחיצה על ×.");
+      showUnderstood(r.findings, true);
       if (r.findings.length) say("תודה, רשמתי. עכשיו כמה שאלות קצרות. אפשר לענות בכפתורים, או לכתוב בחופשיות.");
       else say("תודה. עכשיו כמה שאלות קצרות. אפשר לענות בכפתורים, או לכתוב בחופשיות.");
       enter(ask);
@@ -610,6 +627,51 @@
     ]);
   }
 
+  // Draft weight as a word (4.2). Weights come from TCM-SD record counts where there are enough
+  // records, otherwise every link has the same placeholder weight, which says nothing either way.
+  function weightWord(x) {
+    if (!x.records) return null;
+    // the weight is log2 of how much more often the finding appears in this pattern's TCM-SD records
+    // than in all records, so it says how well the finding tells this pattern apart
+    var w = Number(x.weight);
+    var lvl = w >= 2 ? ["hi", "מבחין מאוד"] : w >= 1 ? ["mid", "מבחין"] : w >= 0.5 ? ["lo", "מבחין מעט"] : ["none", "לא מבחין"];
+    return el("span", { class: "wword w-" + lvl[0], title: "לפי משקל טיוטה מרשומות TCM-SD: עד כמה הממצא שכיח בתבנית הזו יותר מבשאר התבניות", text: lvl[1] });
+  }
+
+
+  // One list of what is worth asking or checking now, instead of a "not asked" list on every card
+  // (4.3). A finding linked to some of the leading patterns but not all of them tells them apart, so
+  // it comes first; one the top pattern needs comes before one only a lower pattern needs. Tongue and
+  // pulse have their own panels above. Answering here updates every card.
+  function whatToAsk(diff) {
+    if (!diff.length) return null;
+    var top = diff.slice(0, 5), n = top.length, items = {};
+    top.forEach(function (d, i) {
+      d.missing_key_manifestations.forEach(function (x) {
+        var f = E.featById[x.feature_id];
+        if (!f || f.kind === "tongue" || f.kind === "pulse") return;
+        var it = items[x.feature_id] || (items[x.feature_id] = { id: x.feature_id, in: [], best: i });
+        if (it.in.indexOf(i) === -1) it.in.push(i);
+      });
+    });
+    var list = Object.keys(items).map(function (k) { return items[k]; });
+    if (!list.length) return null;
+    list.forEach(function (it) {
+      var c = it.in.length;
+      it.sep = n > 1 ? Math.min(c, n - c) / Math.floor(n / 2) : 1;     // 1 = splits the leaders in half
+      it.rank = it.sep * 2 + (n - it.best) / n;
+    });
+    list.sort(function (a, b) { return b.rank - a.rank; });
+    var ul = el("ul", { class: "ev ask-now" }, list.slice(0, 12).map(function (it) {
+      var f = E.featById[it.id];
+      return el("li", {}, [el("span", { text: f.label_he + " " }),
+        el("span", { class: "id", text: "קשור ל: " + it.in.map(function (i) { return "#" + (i + 1); }).join(", ") + " " }),
+        answerButtons(it.id, undefined)]);
+    }));
+    return el("div", { class: "panel" }, [el("h3", { text: "מה כדאי לברר עכשיו" }),
+      el("p", { class: "hint", style: "margin:0", text: "ממצאים שלא נשאלו, מסודרים לפי כמה הם מבדילים בין התבניות המובילות. סימון כן או לא מעדכן את כל הכרטיסים." }), ul]);
+  }
+
   function gbToggle() {
     var box = el("input", { type: "checkbox", id: "gb-patterns", onchange: function (e) { state.gbPatterns = e.target.checked; renderClinician(); } });
     box.checked = state.gbPatterns !== false;
@@ -646,24 +708,19 @@
       card.appendChild(el("h3", { text: "תומך (" + d.supporting.length + ")" }));
       card.appendChild(evList(d.supporting, function (x) {
         var m = x.matched_manifestation_en || "";
-        return el("li", {}, [s[x.feature_id].label_he + " ", (I.he(m) ? el("span", { class: "q-he", text: "“" + I.he(m) + "” " }) : el("bdi", { class: "en", dir: "ltr", text: m })), I.he(m) ? el("bdi", { class: "zh", text: m }) : null,
-          " ", el("span", { class: "id", text: x.sources.join("+") + (x.records ? " · " + x.records + " · משקל " + x.weight : "") }),
-          " ", answerButtons(x.feature_id, true)]);
+        // Hebrew on the main line; the source wording and the weight sit in a "why?" drawer (4.2).
+        var why = el("details", { class: "why-drawer" }, [el("summary", { text: "למה?" }),
+          el("div", { class: "why-body" }, [
+            I.he(m) ? el("div", { class: "q-he", text: "בתיאור התבנית: “" + I.he(m) + "”" }) : null,
+            el("div", {}, [el("bdi", { class: I.he(m) ? "zh" : "en", dir: I.he(m) ? "auto" : "ltr", text: m })]),
+            el("div", { class: "id", text: "מקור: " + x.sources.join(" + ") + (x.records ? " · נמצא ב-" + x.records + " רשומות TCM-SD · משקל טיוטה " + x.weight : " · משקל אחיד (טיוטה)") })])]);
+        return el("li", {}, [el("span", { text: s[x.feature_id].label_he + " " }), weightWord(x), " ", answerButtons(x.feature_id, true), why]);
       }));
       if (d.contradicting.length) {
         card.appendChild(el("h3", { text: "סותר (" + d.contradicting.length + ")" }));
         card.appendChild(evList(d.contradicting, function (x) {
           return el("li", {}, ["נשלל: " + s[x.feature_id].label_he + " ", answerButtons(x.feature_id, false)]);
         }, "contra"));
-      }
-      if (d.missing_key_manifestations.length) {
-        var det = el("details", { open: "" }, [el("summary", { text: "לא נשאל / לא נבדק (" + d.missing_key_manifestations.length + "): סמנו כן/לא כדי לדייק" })]);
-        det.appendChild(evList(d.missing_key_manifestations, function (x) {
-          var m = x.manifestation_en || "";
-          return el("li", {}, [s[x.feature_id].label_he + " ", (I.he(m) ? el("span", { class: "q-he", text: "“" + I.he(m) + "” " }) : el("bdi", { class: "en", dir: "ltr", text: m })), I.he(m) ? el("bdi", { class: "zh", text: m }) : null, " ",
-            answerButtons(x.feature_id, undefined)]);
-        }));
-        card.appendChild(det);
       }
       var src = el("details", {}, [el("summary", { text: "הטקסט במקור (" + I.books(d.supporting[0].evidence_ref) + ")" }),
         // a GB/T 16751.2 pattern that WHO 2022 does not list has only the GB text below
@@ -678,6 +735,7 @@
       card.appendChild(src);
       return card;
     });
+    var toAsk = whatToAsk(rep.differential);
     var json = JSON.stringify(rep, null, 2);
     var copy = el("button", { class: "btn ghost", type: "button", text: "העתקת JSON" });
     var pre = el("pre", { class: "json", text: json });
@@ -713,13 +771,15 @@
           yes.map(function (f) { return el("span", { class: "chip", text: f.label_he, title: f.verbatim_he || "" }); })
             .concat(no.map(function (f) { return el("span", { class: "chip neg", text: f.label_he }); }))),
         el("p", { style: "margin:0;font-size:.9rem", text: "תרופות ורקע: " + (state.patient.medications ||
-          (state.patient.medications_status === "none" ? "אין (המטופל סימן במפורש)" : "לא ענה על השאלה")) })
+          (state.patient.medications_status === "none" ? "אין (המטופל סימן במפורש)" : "לא ענה על השאלה")) }),
+        state.patient.duration_he ? el("p", { style: "margin:0;font-size:.9rem", text: "משך, כפי שנכתב: " + state.patient.duration_he }) : null
       ]),
       el("div", { class: "row" }, [el("h2", { text: "תבניות אפשריות" }),
         el("label", { class: "hint", title: "1,311 תבניות מהתקן הסיני GB/T 16751.2 שאינן ברשימת WHO 2022. הן מקבלות משקל נמוך יותר בדירוג." }, [
           gbToggle(),
           " כולל תבניות מהתקן הסיני"])])
     ];
+    if (toAsk) children.push(toAsk);
     if (!dxs.length) children.push(el("p", { class: "empty", text: "עוד אין מספיק ממצאים. השלימו את הראיון בלשונית 'ראיון המטופל', או לחצו על 'מילוי מקרה לדוגמה'." }));
     children = children.concat(dxs);
     if (window.TCMTreatmentUI) {

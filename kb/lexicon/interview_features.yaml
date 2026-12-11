@@ -403,6 +403,39 @@ features:
    syn_he: ["פועם", "דופק בראש", "לחץ בראש", "מתפוצץ"],
    en: ['headache with a distending', 'distending (pain in the head|headache)', 'splitting headache', 'throbbing headache'],
    zh: ['头胀', '头痛如裂', '头痛如劈']}
+# Where the headache is and what makes symptoms worse (usability review 2.5, 2026-12): the side of
+# the head is what tells the gallbladder channel from liver yang. Links are derived from the WHO/GB
+# text like every other feature, with the same draft weight; the clinician sets real weights.
+- {id: FT.HEADACHE_SIDES, group: head, tags: [],
+   q_he: "כשכואב לך הראש, האם הכאב בצדדים או ברקות?",
+   label_he: "כאב ראש בצדדים / ברקות",
+   syn_he: ["ראש בצדדים", "ראש בצד", "בצדי הראש", "בצד הראש", "ברקות", "ברקה", "רקות", "חצי ראש", "חצי הראש"],
+   en: ['(one|both) sides? of the head', 'temporal (headache|pain|region)', 'lateral headache', 'hemicrania', 'migraine'],
+   zh: ['偏头痛', '头两侧', '头侧', '颞']}
+- {id: FT.HEADACHE_FOREHEAD, group: head, tags: [],
+   q_he: "כשכואב לך הראש, האם הכאב במצח?",
+   label_he: "כאב ראש במצח",
+   syn_he: ["במצח", "כאב מצח", "כאבי מצח"],
+   en: ['forehead', 'frontal (headache|pain|region)', 'supraorbital'],
+   zh: ['前额', '额痛', '眉棱骨痛']}
+- {id: FT.HEADACHE_OCCIPUT, group: head, tags: [],
+   q_he: "כשכואב לך הראש, האם הכאב בעורף או בחלק האחורי של הראש?",
+   label_he: "כאב ראש בעורף",
+   syn_he: ["בעורף", "עורף", "אחורי של הראש", "בחלק האחורי של הראש", "בגב הראש"],
+   en: ['occiput', 'occipital', 'back of the (head|neck)', 'nape'],
+   zh: ['后头', '头痛连项', '枕部']}
+- {id: FT.HEADACHE_VERTEX, group: head, tags: [],
+   q_he: "כשכואב לך הראש, האם הכאב בקודקוד, בחלק העליון של הראש?",
+   label_he: "כאב ראש בקודקוד",
+   syn_he: ["בקודקוד", "קודקוד", "בחלק העליון של הראש", "למעלה בראש"],
+   en: ['vertex', 'top of the head'],
+   zh: ['巅顶', '头顶痛']}
+- {id: FT.WORSE_STRESS, group: sleep_mind, tags: [excess],
+   q_he: "האם התסמינים מחמירים כשאת/ה בלחץ, כועס/ת או נסער/ת?",
+   label_he: "מחמיר בלחץ או בכעס",
+   syn_he: ["מחמיר בלחץ", "מחמיר כשאני בלחץ", "כשאני בלחץ", "כשאני לחוץ", "כשאני לחוצה", "מחמיר בכעס", "כשאני כועס", "כשאני כועסת", "בגלל לחץ", "מלחץ"],
+   en: ['(worse|aggravated|triggered|induced) (by|with|on) (emotional|anger|stress|upset)', 'emotional (stress|upset|disturbance)', 'related to emotions'],
+   zh: ['情志', '遇怒', '郁怒', '恼怒']}
 - {id: FT.DIZZY, group: head, tags: [],
    q_he: "האם יש לך סחרחורות?",
    label_he: "סחרחורת",
