@@ -63,10 +63,69 @@
     return m;
   }
   function halt() {
+    hist = [];
     emergency();
     step = "halted";
     if (PATIENT) return window.TCMPatient.submit(state, { say: say, el: el, panel: panel });
     renderClinician();
+  }
+
+  // Questions in the knowledge base are written "את/ה מרגיש/ה". Once the patient's sex is known they
+  // are shown in that form (2.7); otherwise the slashes stay, as the only form that fits everyone.
+  function gendered(text) {
+    var sex = state && state.patient && state.patient.sex;
+    if (sex !== "F" && sex !== "M") return text;
+    return String(text).replace(/([\u05d0-\u05ea]*)\/([\u05d0-\u05ea]+)/g, function (all, base, suf) {
+      if (/את$/.test(base) && suf === "ה") return sex === "M" ? base + "ה" : base;
+      if (sex === "M") return base;
+      if (suf === "ית" && /ה$/.test(base)) return base.slice(0, -1) + "ית";
+      var FINAL = { "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" };   // a final letter is no longer final
+      return base.replace(/[ךםןףץ]$/, function (c) { return FINAL[c]; }) + suf;
+    });
+  }
+  function locked() { return document.body.classList.contains("locked"); }
+
+  // ---- going back (2.2) ----
+  // Each step is entered through enter(): it records the state and how much of the chat existed, so
+  // "back" can restore both and show the previous step again.
+  var hist = [];
+  function enter(fn) {
+    hist.push({ snap: JSON.stringify(state), n: chat.children.length, fn: fn });
+    fn();
+  }
+  function back() {
+    hist.pop();
+    var prev = hist.pop();
+    if (!prev) return;
+    state = JSON.parse(prev.snap);
+    current = null;
+    while (chat.children.length > prev.n) chat.removeChild(chat.lastChild);
+    enter(prev.fn);
+  }
+  function backBtn() {
+    if (hist.length < 2) return null;
+    return el("button", { class: "linkbtn back-link", type: "button", text: "→ חזרה לשאלה הקודמת", onclick: back });
+  }
+
+  // ---- progress (2.4) ----
+  var STAGES = ["פרטים", "בטיחות", "תרופות", "תיאור חופשי", "שאלות המשך", "סיום"];
+  var progressBar = null;
+  function stage(i, within) {
+    if (!progressBar) {
+      progressBar = el("div", { class: "journey", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(STAGES.length - 1) }, [
+        el("ol", {}, STAGES.map(function (t) { return el("li", { text: t }); })),
+        el("div", { class: "journey-bar" }, [el("i", {})])
+      ]);
+      chat.parentNode.insertBefore(progressBar, chat);
+    }
+    progressBar.hidden = i < 0;
+    progressBar.setAttribute("aria-valuenow", String(Math.max(0, i)));
+    progressBar.setAttribute("aria-valuetext", STAGES[Math.max(0, i)] || "");
+    Array.prototype.forEach.call(progressBar.querySelectorAll("li"), function (li, k) {
+      li.className = k < i ? "done" : k === i ? "now" : "";
+    });
+    var frac = Math.min(1, (Math.max(0, i) + (within || 0)) / (STAGES.length - 1));
+    progressBar.querySelector(".journey-bar i").style.width = Math.round(frac * 100) + "%";
   }
 
   // ---- steps ----
@@ -78,7 +137,13 @@
     current = null;
     objective = { tongue: null, pulse: null };
     scenario = null;
+    hist = [];
+    enter(intake);
+  }
+
+  function intake() {
     step = "intake";
+    stage(0);
     say("שלום, אני העוזר הדיגיטלי של הקליניקה. אשאל כמה שאלות לפני הפגישה, והמטפל יעבור על התשובות. אני לא נותן אבחנה או טיפול.");
     // Age, sex and (where it applies) pregnancy must each get an explicit answer: the safety check
     // depends on them. "Prefer not to say" is an answer; an empty field is not.
@@ -134,12 +199,13 @@
       say([state.patient.age ? "גיל " + state.patient.age : "גיל: לא רוצה לציין",
            sex === "F" ? "אישה" : sex === "M" ? "גבר" : "מין: לא רוצה לציין",
            pr === "yes" ? "ייתכן היריון" : pr === "no" ? "לא בהיריון" : pr === "unknown" ? "לא בטוח לגבי היריון" : ""].filter(Boolean).join(", "), "pt");
-      redFlags();
+      enter(redFlags);
     });
   }
 
   function redFlags() {
     step = "redflags";
+    stage(1);
     say("לפני שנתחיל: האם אחד מהדברים האלה קורה עכשיו? סמנו כל מה שנכון.");
     var boxes = kb.safety.red_flag_questions.map(function (q) {
       return el("label", { class: "opt" }, [el("input", { type: "checkbox", value: q.id, id: "rf-" + q.id }), q.q_he]);
@@ -147,7 +213,7 @@
     var none = el("button", { class: "btn no", type: "button", text: "אין לי אף אחד מאלה" });
     var yes = el("button", { class: "btn", type: "button", text: "סימנתי", disabled: "" });
     var list = el("div", { style: "display:grid;gap:6px" }, boxes);
-    var p = panel([list, el("div", { class: "answers" }, [none, yes])]);
+    var p = panel([el("div", { class: "aside-row" }, [backBtn()]), list, el("div", { class: "answers" }, [none, yes])]);
     // "Marked" only with something marked; "none of these" only with nothing marked.
     list.addEventListener("change", function () {
       var any = !!list.querySelector("input:checked");
@@ -159,7 +225,7 @@
       p.remove();
       if (!checked.length) {
         if (useChecks) return;
-        say("אין לי אף אחד מאלה", "pt"); return meds();
+        say("אין לי אף אחד מאלה", "pt"); return enter(meds);
       }
       checked.forEach(function (c) { E.redFlagAnswer(state, c.value, true); say(c.parentNode.textContent, "pt"); });
       halt();
@@ -171,7 +237,7 @@
   function composer(placeholder, onSend, allowEmpty) {
     var t = el("textarea", { id: "composer-" + step, placeholder: placeholder });
     var send = el("button", { class: "btn", type: "button", text: "שליחה" });
-    var p = panel([t, el("div", { class: "answers" }, [send])]);
+    var p = panel([el("div", { class: "aside-row" }, [backBtn()]), t, el("div", { class: "answers" }, [send])]);
     function go() {
       var v = t.value.trim();
       if (!v && !allowEmpty) { t.focus(); return; }
@@ -187,17 +253,18 @@
   // the clinician sees it as a warning next to the safety check.
   function meds() {
     step = "meds";
+    stage(2);
     say("אילו תרופות, ויטמינים או תוספים נלקחים כרגע? אם יש מחלות רקע או אלרגיות, אפשר לכתוב גם אותן.");
     var t = el("textarea", { id: "composer-meds", placeholder: "למשל: אלטרוקסין, ויטמין D" });
     var send = el("button", { class: "btn", type: "button", text: "שליחה", disabled: "" });
     var none = el("button", { class: "btn no", type: "button", text: "אין לי תרופות או תוספים" });
     var skip = el("button", { class: "linkbtn", type: "button", text: "דילוג על השאלה" });
-    var p = panel([t, el("div", { class: "answers" }, [send, none]), el("div", { class: "aside-row" }, [skip])]);
+    var p = panel([el("div", { class: "aside-row" }, [backBtn()]), t, el("div", { class: "answers" }, [send, none]), el("div", { class: "aside-row" }, [skip])]);
     function done(text, status, shown) {
       p.remove();
       say(shown, "pt");
       E.ingestMedications(state, text, status);
-      complaint();
+      enter(complaint);
     }
     t.addEventListener("input", function () { if (t.value.trim()) send.removeAttribute("disabled"); else send.setAttribute("disabled", ""); });
     send.addEventListener("click", function () { var v = t.value.trim(); if (v) done(v, "listed", v); });
@@ -209,6 +276,7 @@
 
   function complaint() {
     step = "complaint";
+    stage(3);
     say("מה מביא אותך לטיפול? אפשר לתאר במילים שלך מה מרגישים, ממתי, ומה מחמיר או מקל.");
     composer("כתיבה חופשית", function (v) {
       say(v, "pt");
@@ -217,7 +285,7 @@
       showUnderstood(r.findings);
       if (r.findings.length) say("תודה, רשמתי. עכשיו כמה שאלות קצרות. אפשר לענות בכפתורים, או לכתוב בחופשיות.");
       else say("תודה. עכשיו כמה שאלות קצרות. אפשר לענות בכפתורים, או לכתוב בחופשיות.");
-      ask();
+      enter(ask);
     });
   }
 
@@ -225,15 +293,16 @@
     step = "questions";
     current = E.nextQuestion(state);
     if (!current) return finish();
+    stage(4, current.phase === "adaptive" ? Math.min(.9, state.adaptiveAsked / E.MAX_ADAPTIVE) : .1);
     var f = current.feature;
     var n = state.asked.length + 1;
-    var msg = say(f.q_he, "sys", (current.phase === "screening" ? "סקירה כללית" : "שאלת הבחנה") + " · " + kb.groups[f.group] + " · שאלה " + n);
+    var msg = say(gendered(f.q_he), "sys", (current.phase === "screening" ? "סקירה כללית" : "שאלת הבחנה") + " · " + kb.groups[f.group] + " · שאלה " + n);
     var p;
     function answer(v, label) {
       p.remove();
       say(label, "pt");
       E.answerQuestion(state, current, v);
-      ask();
+      enter(ask);
     }
     var t = el("textarea", { id: "free-" + n, placeholder: "אפשר גם לכתוב תשובה במילים שלך", style: "min-height:44px" });
     var sendFree = el("button", { class: "btn ghost", type: "button", text: "שליחה" });
@@ -251,7 +320,7 @@
       box.querySelector("button").focus();
     });
     p = panel([
-      el("div", { class: "aside-row" }, [end]),
+      el("div", { class: "aside-row" }, [backBtn(), end]),
       el("div", { class: "answers equal" }, [
         el("button", { class: "btn no", type: "button", text: "כן", onclick: function () { answer(true, "כן"); } }),
         el("button", { class: "btn no", type: "button", text: "לא", onclick: function () { answer(false, "לא"); } }),
@@ -279,15 +348,47 @@
         if (current.phase === "adaptive") state.adaptiveAsked += 1;
         E.setAnswer(state, f.id, null, "question", v);
       }
-      ask();
+      enter(ask);
     });
     void msg;
+  }
+
+  // The answers so far, each one changeable before sending (2.2). Findings read from free text can be
+  // removed, in case the reading was wrong (part of 2.5).
+  function reviewPanel() {
+    var ids = Object.keys(state.answers).filter(function (fid) {
+      var f = E.featById[fid];
+      return f && f.kind !== "tongue" && f.kind !== "pulse";
+    });
+    if (!ids.length) return null;
+    var list = el("div", { class: "review-list" });
+    function row(fid) {
+      var a = state.answers[fid];
+      var f = E.featById[fid];
+      var r = el("div", { class: "review-row" }, [el("span", { class: "review-q", text: f.label_he })]);
+      var opts = [[true, "כן"], [false, "לא"], [null, "לא בטוח"]];
+      var btns = el("span", { class: "mini-row" }, opts.map(function (o) {
+        return el("button", { class: "mini", type: "button", text: o[1], "aria-pressed": String(a.value === o[0]),
+          onclick: function () { E.setAnswer(state, fid, o[0], a.source || "question", a.quote); r.replaceWith(row(fid)); } });
+      }));
+      r.appendChild(btns);
+      if (a.source !== "question") {
+        r.appendChild(el("button", { class: "mini ghost", type: "button", text: "לא אמרתי את זה", title: "הסרה מהתשובות",
+          onclick: function () { delete state.answers[fid]; r.remove(); } }));
+      }
+      return r;
+    }
+    ids.forEach(function (fid) { list.appendChild(row(fid)); });
+    return el("details", { class: "review" }, [el("summary", { text: "התשובות שלך (" + ids.length + "). אפשר לפתוח ולתקן לפני השליחה." }), list]);
   }
 
   function finish() {
     step = "done";
     current = null;
+    stage(5);
     say("תודה רבה! המטפל יעבור על התשובות לפני הפגישה. אם יש עוד משהו חשוב שכדאי שיידע, אפשר לכתוב אותו כאן.");
+    var rv = reviewPanel();
+    if (rv) panel([rv]);
     composer("לא חובה", function (v) {
       if (v) {
         say(v, "pt");
@@ -295,8 +396,10 @@
         if (r.halted) return halt();
         showUnderstood(r.findings);
       }
+      if (rv && rv.parentNode) rv.parentNode.remove();
+      hist = [];
       if (PATIENT) return window.TCMPatient.submit(state, { say: say, el: el, panel: panel });
-      say("הראיון הסתיים. תודה!");
+      say(locked() ? "הראיון הסתיים. תודה! אפשר להחזיר את המכשיר לצוות הקליניקה." : "הראיון הסתיים. תודה!");
       renderClinician();
     }, true);
     renderClinician();
@@ -582,6 +685,74 @@
     window.scrollTo(0, 0);
   }
   if (PATIENT) { start(); return; }
+
+  // ---- handing the device to the patient (3) ----
+  // Until there is a clinic login on every device, the clinician can lock this page to the interview
+  // before handing it over: the tabs, the opening screen and the sample cases disappear, the lock
+  // survives a reload, and only the clinician code opens it again. The code is kept as a SHA-256 hash
+  // in this browser. It keeps a patient from wandering into the summary; it is not security (the
+  // patient link of the clinic server, patient.html, is the real separation).
+  var LOCK = "dots-locked", CODE = "dots-clin-code";
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+  function digest(text) {
+    var data = new TextEncoder().encode("dots:" + text);
+    if (window.crypto && crypto.subtle) {
+      return crypto.subtle.digest("SHA-256", data).then(function (b) {
+        return Array.prototype.map.call(new Uint8Array(b), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+      });
+    }
+    var h = 2166136261;   // no Web Crypto (an old browser or a file:// page): a plain FNV hash
+    data.forEach(function (x) { h = Math.imul(h ^ x, 16777619) >>> 0; });
+    return Promise.resolve("fnv" + h.toString(16));
+  }
+  function setLocked(on) {
+    document.body.classList.toggle("locked", on);
+    store(LOCK, on ? "1" : null);
+    if (on) {
+      var intro = document.getElementById("intro");
+      if (intro) intro.hidden = true;
+      document.getElementById("tab-patient").click();
+    }
+    unlockLink.hidden = !on;
+  }
+  var dlg = el("dialog", { class: "lock-dlg", "aria-labelledby": "lock-title" });
+  document.body.appendChild(dlg);
+  function codeDialog(mode) {
+    dlg.textContent = "";
+    var setting = mode === "set";
+    var inp = el("input", { type: "password", inputmode: "numeric", autocomplete: "off", minlength: "4", id: "lock-code", "aria-label": "קוד מטפל" });
+    var again = setting ? el("input", { type: "password", inputmode: "numeric", autocomplete: "off", "aria-label": "הקוד שוב" }) : null;
+    var msg = el("p", { class: "hint", "aria-live": "polite" });
+    var ok = el("button", { class: "btn", type: "submit", text: setting ? "שמירה ומסירה למטופל" : "כניסה" });
+    var cancel = el("button", { class: "btn no", type: "button", text: "ביטול", onclick: function () { dlg.close(); } });
+    var form = el("form", { method: "dialog" }, [
+      el("h3", { id: "lock-title", text: setting ? "קוד מטפל" : "כניסת מטפל" }),
+      el("p", { style: "margin:0", text: setting ? "בחרו קוד של 4 ספרות לפחות. הוא ישמש לפתיחת המסך אחרי שהמטופל מסיים." : "הקלידו את קוד המטפל כדי לחזור למסך המטפל." }),
+      el("label", { class: "row" }, [el("span", { text: "קוד:" }), inp]),
+      again ? el("label", { class: "row" }, [el("span", { text: "שוב:" }), again]) : null,
+      msg, el("div", { class: "answers" }, [ok, cancel])]);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var v = inp.value.trim();
+      if (v.length < 4) { msg.textContent = "הקוד קצר מדי."; return; }
+      if (setting && again.value.trim() !== v) { msg.textContent = "הקודים לא זהים."; return; }
+      digest(v).then(function (h) {
+        if (setting) { store(CODE, h); dlg.close(); start(); setLocked(true); return; }
+        if (h !== store(CODE)) { msg.textContent = "קוד שגוי."; inp.value = ""; inp.focus(); return; }
+        dlg.close(); setLocked(false); showTab("clin");
+      });
+    });
+    dlg.appendChild(form);
+    dlg.showModal();
+    inp.focus();
+  }
+  var handBtn = el("button", { class: "btn ghost", id: "handoff", type: "button", text: "מסירה למטופל", title: "פותח ראיון חדש ונועל את המסך לראיון בלבד",
+    onclick: function () { if (store(CODE)) { start(); setLocked(true); } else codeDialog("set"); } });
+  var themeBtn = document.getElementById("theme-toggle");
+  themeBtn.parentNode.insertBefore(handBtn, themeBtn);
+  var unlockLink = el("button", { class: "linkbtn unlock-link", type: "button", text: "כניסת מטפל", hidden: "", onclick: function () { codeDialog("check"); } });
+  document.getElementById("view-patient").appendChild(unlockLink);
+  if (store(LOCK) === "1" && store(CODE)) setTimeout(function () { setLocked(true); }, 0);
   document.getElementById("tab-patient").addEventListener("click", function () { showTab("patient"); });
   document.getElementById("tab-clin").addEventListener("click", function () { showTab("clin"); });
 

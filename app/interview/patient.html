@@ -101,6 +101,28 @@ label.opt.risky { opacity: .8; }
 .flag .flag-icon { display: inline-block; width: 1.4em; text-align: center; }
 .halt-view { display: grid; gap: 12px; }
 body:not(.dev) .devonly { display: none !important; }
+/* (2.2, 2.4, 3) back link, journey bar, answer review, device hand-off lock */
+.aside-row { justify-content: space-between; align-items: center; gap: 8px; }
+.aside-row:has(> :only-child.end-link) { justify-content: flex-end; }
+.journey { position: sticky; top: 0; z-index: 3; display: grid; gap: 6px; padding: 8px 4px 10px; margin-bottom: 8px; background: linear-gradient(var(--bg, #15140e) 70%, transparent); }
+.journey ol { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 4px; font-size: .78rem; color: var(--muted); }
+.journey li.now { color: var(--ink); font-weight: 600; }
+.journey li.done { color: var(--jade); }
+.journey-bar { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.journey-bar i { display: block; height: 100%; background: var(--jade); transition: width .3s; }
+.review summary { cursor: pointer; font-weight: 600; }
+.review-list { display: grid; gap: 6px; margin-top: 8px; }
+.review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.mini[aria-pressed="true"] { background: var(--jade); color: var(--jade-ink, var(--surface)); border-color: var(--jade); }
+.lock-dlg { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 18px; max-width: 26rem; }
+.lock-dlg::backdrop { background: rgba(0,0,0,.55); }
+.lock-dlg form { display: grid; gap: 10px; }
+.lock-dlg input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper, transparent); color: var(--ink); width: 9em; }
+.unlock-link { display: block; margin: 24px auto 0; }
+body.locked header.top .row, body.locked nav.tabs, body.locked #intro, body.locked .rail, body.locked .devonly { display: none !important; }
+body.locked header.top .brand { pointer-events: none; }
+body.locked #view-patient { display: block !important; }
+body.locked section:not(#view-patient):not(#intro) { display: none !important; }
 </style>
 </head>
 <body>

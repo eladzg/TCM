@@ -252,7 +252,7 @@
       state.asked.push(question.feature.id);
       if (question.phase === "adaptive") state.adaptiveAsked += 1;
       state.transcript.push({ role: "system", text: question.feature.q_he, feature: question.feature.id });
-      state.transcript.push({ role: "patient", text: value === true ? "כן" : value === false ? "לא" : "לא בטוח/ה" });
+      state.transcript.push({ role: "patient", text: value === true ? "כן" : value === false ? "לא" : "לא בטוח" });
     }
 
     function principle(yesFeatures, a, b, labels) {
