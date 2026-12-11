@@ -586,14 +586,17 @@
     var ms = pt.medications_status || (pt.medications ? "listed" : "unanswered");
     var save = el("button", { class: "btn", type: "button", text: "עדכון" });
     var box = el("details", { class: "panel", id: "pt-details" }, [
-      el("summary", { text: "פרטי המטופל לבדיקת הבטיחות" + (gaps.length ? " · חסר: " + gaps.map(function (g) { return window.TCMEngine.GAP_HE[g]; }).join(", ") : "") }),
+      el("summary", { class: "fold-head", text: "פרטי המטופל לבדיקת הבטיחות" + (gaps.length ? " · חסר: " + gaps.map(function (g) { return window.TCMEngine.GAP_HE[g]; }).join(", ") : "") }),
       el("div", { class: "row" }, [el("span", { text: "גיל:" }), age]),
       el("div", { class: "row" }, [el("span", { text: "מין:" }), radio("sex", "F", "אישה", pt.sex), radio("sex", "M", "גבר", pt.sex), radio("sex", "X", "לא נמסר", pt.sex === "F" || pt.sex === "M" ? pt.sex : "X")]),
       el("div", { class: "row" }, [el("span", { text: "היריון:" }), radio("preg", "yes", "כן / אפשרי", pt.pregnancy), radio("preg", "no", "לא", pt.pregnancy),
         radio("preg", "unknown", "לא אושר", pt.pregnancy === "yes" || pt.pregnancy === "no" ? null : "unknown")]),
       el("div", { class: "row" }, [el("span", { text: "תרופות:" }), meds, radio("ms", "none", "אין (אושר)", ms)]),
       save]);
-    if (gaps.length) box.setAttribute("open", "");
+    // folded like the other chapters; the open state survives the redraw after "עדכון"
+    box.classList.add("fold");
+    if (window.DOTSFold.isOpen("clin:details")) box.open = true;
+    box.addEventListener("toggle", function () { window.DOTSFold.remember("clin:details", box.open); });
     save.addEventListener("click", function () {
       var v = function (n) { return (box.querySelector("input[name=pd-" + n + "]:checked") || {}).value; };
       var sex = v("sex");
@@ -761,6 +764,12 @@
     var yes = findingsList.filter(function (f) { return f.value === "present"; });
     var no = findingsList.filter(function (f) { return f.value === "absent"; });
     var dq = rep.discriminating_questions[0];
+    var F = window.DOTSFold;
+    // The summary stays open; every chapter below it opens folded to its heading (user request
+    // 2026-12-11), with a count next to each heading. An urgent warning keeps its chapter open.
+    var shownFlags = started ? rep.flags : [];
+    var redFlags = shownFlags.filter(function (f) { return f.severity === "red"; }).length;
+    var lead = rep.differential[0];
     var children = [
       scenarioBanner(),
       el("div", { class: "panel" }, [
@@ -773,31 +782,33 @@
         ]),
         dq ? el("p", { style: "margin:0;font-size:.92rem", text: "שאלת הבחנה מוצעת: " + dq.question_he }) : null
       ]),
-      flagBox,
+      F.toolbar(function () { return clin; }, "clin:"),
+      shownFlags.length ? F.section("clin:flags", [el("h3", { text: "התראות" })], [flagBox],
+        { badge: String(shownFlags.length) + (redFlags ? " · " + redFlags + " דחופות" : ""), sev: redFlags ? "red" : "amber", force: redFlags > 0, cls: "panel" }) : null,
       started ? patientDetails() : null,
-      el("div", { class: "grid2" }, [objectivePanel("tongue", "לשון"), objectivePanel("pulse", "דופק")]),
-      el("div", { class: "panel" }, [
-        el("h3", { text: "ממצאים מהראיון (" + yes.length + " קיימים, " + no.length + " נשללו)" }),
+      F.section("clin:objective", [el("h3", { text: "לשון ודופק" })],
+        [el("div", { class: "grid2" }, [objectivePanel("tongue", "לשון"), objectivePanel("pulse", "דופק")])],
+        { badge: objective.tongue === null && objective.pulse === null ? "לא נבדקו" : (objective.tongue !== null ? "לשון ✓" : "") + (objective.tongue !== null && objective.pulse !== null ? " · " : "") + (objective.pulse !== null ? "דופק ✓" : ""), cls: "panel" }),
+      F.section("clin:findings", [el("h3", { text: "ממצאים מהראיון" })], [
         el("div", { class: "understood", style: "justify-self:start;max-width:none" },
           yes.map(function (f) { return el("span", { class: "chip", text: f.label_he, title: f.verbatim_he || "" }); })
             .concat(no.map(function (f) { return el("span", { class: "chip neg", text: f.label_he }); }))),
         el("p", { style: "margin:0;font-size:.9rem", text: "תרופות ורקע: " + (state.patient.medications ||
           (state.patient.medications_status === "none" ? "אין (המטופל סימן במפורש)" : "לא ענה על השאלה")) }),
         state.patient.duration_he ? el("p", { style: "margin:0;font-size:.9rem", text: "משך, כפי שנכתב: " + state.patient.duration_he }) : null
-      ]),
-      el("div", { class: "row" }, [el("h2", { text: "תבניות אפשריות" }),
+      ], { badge: yes.length + " קיימים · " + no.length + " נשללו", cls: "panel" }),
+      toAsk ? F.panel(toAsk, "clin:ask", { badge: String(toAsk.querySelectorAll("li").length) }) : null,
+      F.section("clin:patterns", [el("h3", { text: "תבניות אפשריות" })], [
         el("label", { class: "hint", title: "1,311 תבניות מהתקן הסיני GB/T 16751.2 שאינן ברשימת WHO 2022. הן מקבלות משקל נמוך יותר בדירוג." }, [
-          gbToggle(),
-          " כולל תבניות מהתקן הסיני"])])
+          gbToggle(), " כולל תבניות מהתקן הסיני"]),
+        dxs.length ? dxs : el("p", { class: "empty", text: "עוד אין מספיק ממצאים. השלימו את הראיון בלשונית 'ראיון המטופל', או לחצו על 'מילוי מקרה לדוגמה'." })
+      ], { badge: dxs.length ? dxs.length + " · מובילה: " + (lead.names.he || lead.names.en || lead.names.zh) : "אין עדיין", cls: "panel" })
     ];
-    if (toAsk) children.push(toAsk);
-    if (!dxs.length) children.push(el("p", { class: "empty", text: "עוד אין מספיק ממצאים. השלימו את הראיון בלשונית 'ראיון המטופל', או לחצו על 'מילוי מקרה לדוגמה'." }));
-    children = children.concat(dxs);
     if (window.TCMTreatmentUI) {
       var txSection = el("section", { id: "tx", class: "txwrap" });
       children.push(txSection);
     }
-    children.push(el("details", {}, [el("summary", { text: "DiagnosticReport (JSON)" }), el("div", { class: "row", style: "margin:8px 0" }, [copy]), pre]));
+    children.push(F.section("clin:json", [el("span", { text: "DiagnosticReport (JSON)" })], [el("div", { class: "row", style: "margin:8px 0" }, [copy]), pre]));
     children.forEach(function (c) { if (c) clin.appendChild(c); });
     if (txSection) window.TCMTreatmentUI.render(txSection, { report: rep, state: state, featById: E.featById });
     saveDraft();
@@ -814,7 +825,8 @@
     document.getElementById("tab-clin").setAttribute("aria-selected", which === "clin");
     document.getElementById("view-patient").hidden = which !== "patient";
     clin.hidden = which !== "clin";
-    if (which === "clin") renderClinician();
+    // opening the summary tab starts with every chapter folded to its heading
+    if (which === "clin") { window.DOTSFold.reset("clin:"); window.DOTSFold.reset("tx:"); renderClinician(); }
     window.scrollTo(0, 0);
   }
   if (PATIENT) { start(); return; }

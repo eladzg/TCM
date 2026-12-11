@@ -91,3 +91,45 @@ def holidays(year):
         if g.year == year:
             out[g] = "יום העצמאות"
     return dict(sorted(out.items()))
+
+
+def observances(year):
+    """{date: Hebrew name} of days the clinic stays open by default but that a calendar should name:
+    eves of the closed holidays, Chol HaMoed, Hanukkah, Purim, Yom HaShoah, Yom HaZikaron, Lag BaOmer,
+    Tu BiShvat and Tisha BeAv. The clinician decides per date whether to close or shorten them."""
+    out = {}
+
+    def put(g, name):
+        if g.year == year and g not in out:
+            out[g] = name
+
+    def day_before(g):
+        return date.fromordinal(g.toordinal() - 1)
+    for hy in (year + 3760, year + 3761):
+        put(day_before(to_date(hy, TISHREI, 1)), "ערב ראש השנה")
+        put(to_date(hy, TISHREI, 9), "ערב יום כיפור")
+        put(to_date(hy, TISHREI, 14), "ערב סוכות")
+        for d in range(16, 21):
+            put(to_date(hy, TISHREI, d), "חול המועד סוכות")
+        put(to_date(hy, TISHREI, 21), "הושענא רבה")
+        kislev25 = to_date(hy, 9, 25)
+        for i in range(8):
+            put(date.fromordinal(kislev25.toordinal() + i), "חנוכה")
+        put(to_date(hy, 11, 15), "ט״ו בשבט")
+        put(to_date(hy, 13 if leap(hy) else 12, 14), "פורים")
+        put(to_date(hy, NISAN, 14), "ערב פסח")
+        for d in range(16, 21):
+            put(to_date(hy, NISAN, d), "חול המועד פסח")
+        shoah = to_date(hy, NISAN, 27)
+        if shoah.weekday() == 4:      # Friday -> Thursday
+            shoah = day_before(shoah)
+        elif shoah.weekday() == 6:    # Sunday -> Monday
+            shoah = date.fromordinal(shoah.toordinal() + 1)
+        put(shoah, "יום השואה")
+        put(day_before(_atzmaut(hy)), "יום הזיכרון")
+        put(to_date(hy, IYYAR, 18), "ל״ג בעומר")
+        put(to_date(hy, SIVAN, 5), "ערב שבועות")
+        av9 = to_date(hy, 5, 9)
+        put(date.fromordinal(av9.toordinal() + 1) if av9.weekday() == 5 else av9, "תשעה באב")
+    closed = holidays(year)
+    return dict(sorted((k, v) for k, v in out.items() if k not in closed))

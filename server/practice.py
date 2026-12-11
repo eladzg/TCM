@@ -320,9 +320,115 @@ class Practice:
         """Weekdays the clinic works, Python numbering (Monday = 0). Default Sunday to Thursday."""
         return self.kv_get("workdays", [6, 0, 1, 2, 3])
 
-    def is_workday(self, d, off=None):
+    # ---- hours of availability: a weekly pattern, and any single date set apart ----
+    # week_hours: {"6": [["09:00", "19:00"]], ...} by Python weekday; a weekday with no ranges is closed.
+    # day_hours: {"2026-12-24": {"hours": [["10:00", "14:00"]], "label": "יום קצר"}}; hours [] closes
+    # the date, and a date set here wins over the weekly pattern and over a holiday.
+    DEFAULT_RANGE = [["09:00", "19:00"]]
+
+    @staticmethod
+    def _ranges(v):
+        if not isinstance(v, list) or len(v) > 4:
+            raise Invalid("hours must be a list of up to 4 [start, end] pairs")
+        out = []
+        for r in v:
+            try:
+                a, b = str(r[0]), str(r[1])
+                datetime.strptime(a, "%H:%M"), datetime.strptime(b, "%H:%M")
+            except (TypeError, ValueError, IndexError):
+                raise Invalid("hours must be HH:MM")
+            if a >= b:
+                raise Invalid("a range must end after it starts")
+            out.append([a, b])
+        out.sort()
+        for x, y in zip(out, out[1:]):
+            if y[0] < x[1]:
+                raise Invalid("ranges overlap")
+        return out
+
+    def week_hours(self):
+        stored = self.kv_get("week_hours")
+        if stored is None:
+            return {str(d): [list(r) for r in self.DEFAULT_RANGE] for d in self.workdays()}
+        return stored
+
+    def set_week_hours(self, hours, actor):
+        clean = {}
+        for k, v in (hours or {}).items():
+            d = _int(k, 0, 6, "weekday")
+            rr = self._ranges(v)
+            if rr:
+                clean[str(d)] = rr
+        self.kv_set("week_hours", clean)
+        self.kv_set("workdays", sorted(int(k) for k in clean))   # the weekly days stay in step
+        with self.db() as c:
+            self.audit(c, actor, "week_hours")
+        return clean
+
+    def day_hours(self):
+        return self.kv_get("day_hours", {})
+
+    def set_day_hours(self, day, hours, label, actor):
+        """hours None resets the date to the weekly pattern (and removes a day off set for it)."""
+        date.fromisoformat(day)
+        cur = self.day_hours()
+        if hours is None:
+            cur.pop(day, None)
+            with self.db() as c:
+                c.execute("DELETE FROM pm_days_off WHERE day = ?", (day,))
+        else:
+            cur[day] = {"hours": self._ranges(hours), "label": _text(label or "", 80)}
+        self.kv_set("day_hours", cur)
+        with self.db() as c:
+            self.audit(c, actor, "day_hours:" + day)
+        return cur.get(day)
+
+    def availability(self, d, off=None, week=None, dates=None):
+        """{day, open, hours, source, label, holiday} for one date. source: date (set for this date),
+        holiday (closed holiday), day_off (an older day off), week (the weekly pattern)."""
         off = off if off is not None else self.days_off(d.year)
-        return d.weekday() in self.workdays() and d.isoformat() not in off
+        week = week if week is not None else self.week_hours()
+        dates = dates if dates is not None else self.day_hours()
+        key = d.isoformat()
+        hol = off.get(key)
+        if key in dates:
+            x = dates[key]
+            return {"day": key, "open": bool(x["hours"]), "hours": x["hours"], "source": "date", "label": x.get("label") or "", "holiday": hol}
+        if hol is not None:
+            return {"day": key, "open": False, "hours": [], "source": "holiday" if d in hebcal.holidays(d.year) else "day_off", "label": hol, "holiday": hol}
+        hours = week.get(str(d.weekday()), [])
+        return {"day": key, "open": bool(hours), "hours": hours, "source": "week", "label": "", "holiday": None}
+
+    def is_workday(self, d, off=None, at=None):
+        """A date the clinic is open; with at ("HH:MM"), open at that time."""
+        a = self.availability(d, off)
+        if not a["open"]:
+            return False
+        return at is None or any(r[0] <= at < r[1] for r in a["hours"])
+
+    def month_view(self, ym):
+        try:
+            first = date.fromisoformat(ym + "-01")
+        except ValueError:
+            raise Invalid("month must be YYYY-MM")
+        nxt = date(first.year + (first.month == 12), first.month % 12 + 1, 1)
+        off, week, dates = self.days_off(first.year), self.week_hours(), self.day_hours()
+        obs = hebcal.observances(first.year)
+        with self.db() as c:
+            counts = {}
+            for r in c.execute("SELECT start FROM pm_appointments WHERE status != 'cancelled' AND start >= ? AND start < ?",
+                               (self.day_bounds(first)[0], self.day_bounds(nxt)[0])):
+                k = self.local(r["start"]).date().isoformat()
+                counts[k] = counts.get(k, 0) + 1
+        days = []
+        d = first
+        while d < nxt:
+            a = self.availability(d, off, week, dates)
+            a["observance"] = obs.get(d)
+            a["appointments"] = counts.get(d.isoformat(), 0)
+            days.append(a)
+            d += timedelta(days=1)
+        return {"month": ym, "days": days, "week_hours": week}
 
     def previous_workday(self, d):
         off = self.days_off(d.year)
@@ -458,17 +564,23 @@ class Practice:
         out, moved, k = [], [], 0
         while len(out) < length:
             planned = d
-            while not self.is_workday(d, off):
+            for _ in range(60):
+                if self.is_workday(d, off, time):
+                    break
                 d += timedelta(days=1)
             if d != planned:
-                moved.append({"from": planned.isoformat(), "to": d.isoformat(), "why": off.get(planned.isoformat(), "לא יום עבודה")})
+                a = self.availability(planned, off)
+                why = a["label"] or (a["holiday"] or ("מחוץ לשעות הפעילות" if a["open"] else "לא יום עבודה"))
+                moved.append({"from": planned.isoformat(), "to": d.isoformat(), "why": why})
             out.append(d)
             d = planned + timedelta(days=gaps[k % len(gaps)])
             if d <= out[-1]:
                 d = out[-1] + timedelta(days=1)
             k += 1
         fu = out[-1] + timedelta(days=followup_days)
-        while not self.is_workday(fu, off):
+        for _ in range(60):
+            if self.is_workday(fu, off, time):
+                break
             fu += timedelta(days=1)
         return {"sessions": [x.isoformat() + "T" + time for x in out], "followup": fu.isoformat() + "T" + time, "moved": moved}
 
@@ -804,6 +916,45 @@ class Practice:
         for it in items:
             it["when"] = self.fmt(it["at"])
         return sorted(items, key=lambda x: x["at"], reverse=True)
+
+    # ---- statistics per patient (counts and scores; no free text) ----
+    def patient_stats(self, rid=None):
+        """One row per record (or only rid): visits held, missed and cancelled, attendance, first and
+        last visit, the next one, series progress, MYMOP first and last, and the account."""
+        today = self.today().isoformat()
+        out = []
+        with self.db() as c:
+            ids = [rid] if rid else [r["record_id"] for r in c.execute("SELECT record_id FROM records ORDER BY created_at")]
+            for r in ids:
+                if not c.execute("SELECT 1 FROM records WHERE record_id = ?", (r,)).fetchone():
+                    continue
+                appts = [dict(x) for x in c.execute("SELECT start, status FROM pm_appointments WHERE record_id = ? ORDER BY start", (r,))]
+                for a in appts:
+                    a["day"] = self.local(a["start"]).date().isoformat()
+                done = [a for a in appts if a["status"] == "done"]
+                missed = sum(1 for a in appts if a["status"] == "no_show")
+                cancelled = sum(1 for a in appts if a["status"] == "cancelled")
+                upcoming = [a for a in appts if a["day"] >= today and a["status"] in ("booked", "confirmed", "change_requested")]
+                series = []
+                for s in c.execute("SELECT id, length FROM pm_series WHERE record_id = ? ORDER BY created_at", (r,)):
+                    n = c.execute("SELECT COUNT(*) FROM pm_appointments WHERE series_id = ? AND series_no > 0 AND status = 'done'", (s["id"],)).fetchone()[0]
+                    series.append({"length": s["length"], "done": n})
+                mymop = [dict(x) for x in c.execute("SELECT at, s1, s2, activity, wellbeing FROM pm_outcomes WHERE record_id = ? ORDER BY at, rowid", (r,))]
+                out.append({
+                    "record_id": r,
+                    "visits": len(done), "no_show": missed, "cancelled": cancelled,
+                    "attendance": round(len(done) / (len(done) + missed), 3) if done or missed else None,
+                    "first_visit": done[0]["day"] if done else None, "last_visit": done[-1]["day"] if done else None,
+                    "next_visit": self.fmt(upcoming[0]["start"]) if upcoming else None, "upcoming": len(upcoming),
+                    "series": series,
+                    "mymop": {"n": len(mymop), "first": mymop[0] if mymop else None, "last": mymop[-1] if len(mymop) > 1 else None,
+                              "change_s1": (mymop[0]["s1"] - mymop[-1]["s1"]) if len(mymop) > 1 and mymop[0]["s1"] is not None and mymop[-1]["s1"] is not None else None},
+                    "notes": c.execute("SELECT COUNT(DISTINCT id) FROM pm_notes WHERE record_id = ?", (r,)).fetchone()[0],
+                })
+        for row in out:
+            a = self.account(row["record_id"])
+            row["account"] = {"charged": a["charged"], "paid": a["paid"], "balance": a["balance"]}
+        return out
 
     # ---- statistics (counts only) ----
     def stats(self, months=12):

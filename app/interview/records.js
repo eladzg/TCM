@@ -285,6 +285,7 @@
     waResult: waResult, waReason: waReason, patientUrl: patientUrl,
     open: openRecord,
     active: function () { return !!active && window.TCMInterviewUI.recordId() === active.record_id; },
+    identity: function () { return active && window.TCMInterviewUI.recordId() === active.record_id ? active.identity || null : null; },
     savePlan: function (plan) {
       var rid = active.record_id;
       plan.record_id = rid;

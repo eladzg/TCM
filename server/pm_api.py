@@ -79,7 +79,7 @@ def install(app, store, settings, clinician, body, patient_token):
         return {
             "kinds": pm.prices(), "statuses": APPT_STATUSES, "alert_codes": ALERT_CODES, "pay_methods": PAY_METHODS,
             "consent_kinds": CONSENT_KINDS, "forms": forms_he.FORMS, "mymop": forms_he.MYMOP, "form_tasks": FORM_TASKS,
-            "workdays": pm.workdays(), "days_off": pm.days_off(), "timezone": settings.timezone,
+            "workdays": pm.workdays(), "days_off": pm.days_off(), "week_hours": pm.week_hours(), "timezone": settings.timezone,
             "whatsapp": wa.config(), "gcal": gc.status(),
             "backup": {"latest": last.name if last else None, "age_hours": backup.age_hours(settings), "error": pm.kv_get("backup_error")},
             "jobs": {"running": settings.run_jobs, "last": jobs.last, "error": pm.kv_get("jobs_error")},
@@ -106,8 +106,26 @@ def install(app, store, settings, clinician, body, patient_token):
         days = sorted({int(x) for x in d.get("days") or [] if str(x).isdigit() and 0 <= int(x) <= 6})
         if not days:
             raise HTTPException(422, "at least one working day")
-        pm.kv_set("workdays", days)
+        week = pm.week_hours()
+        guard(pm.set_week_hours, {str(x): week.get(str(x)) or pm.DEFAULT_RANGE for x in days}, actor)
         return {"workdays": days}
+
+    @app.get("/api/pm/availability")
+    def availability(month: str = "", actor: str = Depends(clinician)):
+        return guard(pm.month_view, month or pm.today().isoformat()[:7])
+
+    @app.put("/api/pm/week-hours")
+    async def week_hours(request: Request, actor: str = Depends(clinician)):
+        d = await body(request)
+        return {"week_hours": guard(pm.set_week_hours, d.get("hours") or {}, actor)}
+
+    @app.put("/api/pm/day-hours")
+    async def day_hours(request: Request, actor: str = Depends(clinician)):
+        d = await body(request)
+        try:
+            return {"day": guard(pm.set_day_hours, str(d.get("day")), None if d.get("reset") else d.get("hours") or [], d.get("label"), actor)}
+        except ValueError:
+            raise HTTPException(422, "day must be YYYY-MM-DD")
 
     # ---- today and the calendar ----
     @app.get("/api/pm/today")
@@ -131,7 +149,8 @@ def install(app, store, settings, clinician, body, patient_token):
         off.update(pm.days_off(d.year + 1))
         return {"start": d.isoformat(), "days": days, "appointments": pm.appointments(a, b),
                 "days_off": {k: v for k, v in off.items() if d.isoformat() <= k < (d + timedelta(days=days)).isoformat()},
-                "workdays": pm.workdays(), "gcal": gc.status()}
+                "workdays": pm.workdays(), "gcal": gc.status(),
+                "availability": [pm.availability(d + timedelta(days=i), off) for i in range(days)]}
 
     @app.post("/api/pm/appointments")
     async def add_appt(request: Request, actor: str = Depends(clinician)):
@@ -408,6 +427,17 @@ def install(app, store, settings, clinician, body, patient_token):
     @app.get("/api/pm/stats")
     def stats(actor: str = Depends(clinician)):
         return pm.stats()
+
+    @app.get("/api/pm/stats/patients")
+    def stats_patients(actor: str = Depends(clinician)):
+        return {"patients": pm.patient_stats()}
+
+    @app.get("/api/pm/records/{rid}/stats")
+    def stats_patient(rid: str, actor: str = Depends(clinician)):
+        rows = pm.patient_stats(rid)
+        if not rows:
+            raise HTTPException(404, "no such record")
+        return rows[0]
 
     @app.post("/api/pm/backup")
     def make_backup(actor: str = Depends(clinician)):

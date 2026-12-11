@@ -464,6 +464,36 @@ body.locked section:not(#view-patient):not(#intro) { display: none !important; }
 .dx.folded > :not(.dx-head):not(.bar) { display: none; }
 .dx-fold { margin-inline-start: auto; }
 .calib-toggle { font-size: .85rem; }
+/* folded chapters (fold.js) */
+details.fold { display: block; }
+details.fold > summary.fold-head { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--ink); font-size: 1rem; padding: 2px 0; }
+details.fold > summary.fold-head::-webkit-details-marker { display: none; }
+details.fold > summary.fold-head::before { content: "‹"; display: inline-block; width: 1em; text-align: center; color: var(--jade); font-size: 1.25rem; line-height: 1; transition: transform .18s ease; }
+details.fold[open] > summary.fold-head::before { transform: rotate(-90deg); }
+details.fold > summary.fold-head > h2, details.fold > summary.fold-head > h3 { margin: 0; }
+details.fold > summary.fold-head:hover h3, details.fold > summary.fold-head:hover h2 { color: var(--jade); }
+details.fold > .fold-body { display: grid; gap: 12px; margin-top: 12px; }
+details.panel.fold:not([open]) { padding-block: 10px; }
+.fold-badge { font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-weight: 400; }
+.fold-badge.red { color: var(--cinnabar); background: var(--cinnabar-soft); border-color: transparent; }
+.fold-badge.amber { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+.fold-tools { display: flex; gap: 8px; justify-content: flex-end; }
+#pt-details.fold > summary { color: var(--ink); font-size: 1rem; }
+/* warnings of one point or herb in a pop-up (treatment.js) */
+button.warnlink { border: 0; cursor: pointer; font: inherit; font-size: .8rem; }
+.warn-pop { position: absolute; z-index: 60; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: grid; gap: 8px; max-height: 70vh; overflow: auto; direction: rtl; }
+.warn-pop .pop-head { display: flex; align-items: center; gap: 4px; }
+.warn-pop .pop-x { margin-inline-start: auto; font-size: 1.1rem; line-height: 1; }
+.warn-pop .pop-foot { font-size: .85rem; }
+.warn-pop .pop-foot a { color: var(--jade); }
+.flag-sev { font-weight: 600; }
+.flag.caution .src { margin-top: 4px; }
+/* custom series and the prescription */
+.series-custom { font-size: .92rem; }
+.note.short { width: 11em; flex: none; }
+.rx-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.rx-box h4 { margin: 0; font-weight: 500; }
+.rx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: 8px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -1467,6 +1497,100 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
 
 </script>
 <script>
+// Folded chapters: a screen opens with only the chapter headings, and each chapter opens to its details.
+// Used by the clinician summary (app.js), the treatment plan (treatment.js) and the management tab
+// (practice.js). Those screens are drawn again after every change, so whether a chapter is open is kept
+// here by key (and in sessionStorage), and a fresh visit to a tab starts folded again (reset).
+(function (root) {
+  "use strict";
+  var KEY = "dots-fold";
+  var open = {};
+  try { open = JSON.parse(root.sessionStorage.getItem(KEY) || "{}") || {}; } catch (e) { open = {}; }
+  function save() { try { root.sessionStorage.setItem(KEY, JSON.stringify(open)); } catch (e) { /* storage off */ } }
+
+  function add(parent, c) {
+    if (Array.isArray(c)) c.forEach(function (x) { add(parent, x); });
+    else if (c !== null && c !== undefined && c !== false) parent.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+
+  // head: the heading node(s); body: the chapter's content. opts.open = the default when the key was
+  // never toggled; opts.force = open whatever was stored (e.g. an urgent warning); opts.badge = a short
+  // count next to the heading; opts.sev = red/amber for that badge; opts.id / opts.cls on the element.
+  function section(key, head, body, opts) {
+    opts = opts || {};
+    var d = document.createElement("details");
+    d.className = "fold" + (opts.cls ? " " + opts.cls : "");
+    d.dataset.fold = key;
+    if (opts.id) d.id = opts.id;
+    if (opts.force || (key in open ? open[key] : !!opts.open)) d.open = true;
+    var s = document.createElement("summary");
+    s.className = "fold-head";
+    add(s, head);
+    if (opts.badge) {
+      var b = document.createElement("span");
+      b.className = "fold-badge" + (opts.sev ? " " + opts.sev : "");
+      b.textContent = opts.badge;
+      s.appendChild(b);
+    }
+    d.appendChild(s);
+    var inner = document.createElement("div");
+    inner.className = "fold-body";
+    add(inner, body);
+    d.appendChild(inner);
+    d.addEventListener("toggle", function () { open[key] = d.open; save(); });
+    return d;
+  }
+
+  // An existing panel (div.panel whose first element is its h2/h3 heading, or a .row holding it)
+  // turned into a folded chapter with the same content.
+  function panel(p, key, opts) {
+    if (!p) return p;
+    opts = opts || {};
+    var first = p.firstElementChild;
+    var head = first;
+    var rest = Array.prototype.slice.call(p.childNodes, 1);
+    var d = section(key, [head], rest, opts);
+    d.classList.add("panel");
+    if (p.id && !opts.id) d.id = p.id;
+    return d;
+  }
+
+  function reset(prefix) {
+    Object.keys(open).forEach(function (k) { if (k.indexOf(prefix) === 0) delete open[k]; });
+    save();
+  }
+
+  function setAll(container, prefix, value) {
+    Array.prototype.forEach.call(container.querySelectorAll("details.fold"), function (d) {
+      if (d.dataset.fold.indexOf(prefix) === 0) { d.open = value; open[d.dataset.fold] = value; }
+    });
+    save();
+  }
+
+  // "Open all / fold all" for a screen.
+  function toolbar(getContainer, prefix) {
+    var row = document.createElement("div");
+    row.className = "fold-tools";
+    [["פתיחת כל הפרקים", true], ["קיפול כל הפרקים", false]].forEach(function (x) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "mini ghost"; b.textContent = x[0];
+      b.addEventListener("click", function () { setAll(getContainer(), prefix, x[1]); });
+      row.appendChild(b);
+    });
+    return row;
+  }
+
+  // Opens every folded chapter around a node (before scrolling to it).
+  function reveal(node) {
+    for (var d = node; d; d = d.parentElement) if (d.tagName === "DETAILS" && !d.open) d.open = true;
+  }
+
+  root.DOTSFold = { section: section, panel: panel, reset: reset, setAll: setAll, toolbar: toolbar, reveal: reveal, isOpen: function (k) { return !!open[k]; },
+    remember: function (k, v) { open[k] = !!v; save(); } };
+})(typeof window !== "undefined" ? window : this);
+
+</script>
+<script>
 // Treatment step of the interview prototype: draft suggestions per pattern, the safety check, and the
 // clinician's plan editor. Suggestions come from app/interview/treatment_kb.js (built by
 // tools/treatment/build_treatment.py); every one names its source and is a draft for the clinician.
@@ -1938,13 +2062,15 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var body = document.getElementById("tx-body");
     if (!body) return;
     body.textContent = "";
+    closePop();
+    var F = root.DOTSFold;
     body.appendChild(el("div", { class: "aside-row" }, [calibToggle()]));
     var sugg = plan.sugg;
     var issues = T.checkSafety(plan, ctx.state.patient, constraints());
 
     // 1. patterns
     var diff = ctx.report.differential;
-    body.appendChild(el("div", { class: "panel" }, [
+    body.appendChild(F.panel(el("div", { class: "panel" }, [
       el("h3", { text: "התבניות שהתכנית מטפלת בהן" }),
       el("p", { class: "hint", text: "ברירת המחדל היא התבנית המובילה. אפשר לסמן תבנית נוספת, והצעות שלה ייכנסו במשקל נמוך יותר." }),
       el("div", { class: "checks" }, diff.map(function (d) {
@@ -1962,7 +2088,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
           d.rank + ". " + I.heOr(d.names.zh) + " ", el("span", { class: "zh", text: d.names.zh }), " ", el("span", { class: "en", text: d.names.en })
         ]);
       }))
-    ]));
+    ]), "tx:patterns", { badge: plan.patterns.map(function (sid) { return patternName(sid).replace(/ \(.*$/, ""); }).join(" + ") }));
 
     // 2. principle
     var prin = el("div", { class: "panel" }, [el("h3", { text: "עקרון טיפול" })]);
@@ -1985,16 +2111,20 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     }
     prin.appendChild(el("label", { class: "field" }, ["עקרון הטיפול במילים שלך",
       el("textarea", { value: plan.principle_he, placeholder: "למשל: להרגיע את הכבד ולהוריד את היאנג", oninput: function (e) { plan.principle_he = e.target.value; plan.dirty = true; } })]));
-    body.appendChild(prin);
+    body.appendChild(F.panel(prin, "tx:principle", { badge: plan.methods.length || plan.principle_he ? plan.methods.length + " שיטות" + (plan.principle_he ? " · ניסוח שלך" : "") : "לא נבחר" }));
 
     // 3. safety (live)
-    body.appendChild(safetyPanel(issues));
+    body.appendChild(F.panel(safetyPanel(issues), "tx:safety", safetyBadge(issues)));
 
     // 4. acupuncture
-    body.appendChild(pointsPanel(issues));
+    var ptWarn = plan.points.concat(plan.shiatsu).filter(function (x) { return warningsFor(issues, x.id).length; }).length;
+    body.appendChild(F.panel(pointsPanel(issues), "tx:points", { badge: plan.points.length + " לדיקור" + (plan.shiatsu.length ? " · " + plan.shiatsu.length + " ללחיצה" : "") + (ptWarn ? " · ⚠ " + ptWarn + " עם אזהרה" : ""), sev: ptWarn ? sevOfList(issues, plan.points.concat(plan.shiatsu)) : "" }));
 
     // 5. herbs
-    body.appendChild(herbsPanel(issues));
+    var hbWarn = plan.herbs.filter(function (h) { return warningsFor(issues, h.id).length; }).length;
+    var noDose = plan.herbs.filter(function (h) { return h.dose_g === "" || h.dose_g === null || h.dose_g === undefined; }).length;
+    body.appendChild(F.panel(herbsPanel(issues), "tx:herbs", { badge: (plan.formula_id ? I.heOr(tx.formulas[plan.formula_id].zh) + " · " : plan.free_formula_he ? "מרשם חופשי · " : "") + plan.herbs.length + " צמחים" +
+      (plan.herbs.length && noDose ? " · " + noDose + " בלי גרם" : "") + (hbWarn ? " · ⚠ " + hbWarn + " עם אזהרה" : ""), sev: hbWarn ? sevOfList(issues, plan.herbs) : "" }));
 
     // 6. shiatsu
     // shiatsu is a switch on each chosen point (pointsPanel), not a second list
@@ -2002,13 +2132,14 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     // 7. the plan's points on the figure (acupuncture and shiatsu together)
     var planMap = mapBlock("plan", plan.points.map(function (x) { return x.id; }), plan.shiatsu.map(function (x) { return x.id; }), true,
                            "הנקודות של התכנית על הדמות (דיקור ושיאצו)", warnedIds(issues));
-    if (planMap) body.appendChild(el("div", { class: "panel" }, [planMap]));
+    if (planMap) body.appendChild(F.section("tx:map", [el("h3", { text: "הנקודות על הדמות" })], [planMap], { cls: "panel" }));
 
     // 8. series of sessions
-    body.appendChild(seriesPanel());
+    body.appendChild(F.panel(seriesPanel(), "tx:series", { badge: plan.series ? plan.series.sessions.length + " מפגשים" + (plan.series.count === "custom" || plan.series.custom ? " · מותאמת" : "") : "בלי סדרה" }));
 
     // 9. follow-up and save
-    body.appendChild(followupPanel(issues));
+    var nSaved = loadSaved().length;
+    body.appendChild(F.panel(followupPanel(issues), "tx:followup", { badge: INTERVAL[plan.followup.interval] + (nSaved ? " · " + nSaved + " שמורות" : "") }));
   }
 
   // ---- body map and series of sessions ----
@@ -2072,6 +2203,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     if (s.kind === "root") return "שורש התבנית: " + patternName(plan.patterns[0]).replace(/ \(.*$/, "") + " · אזורים: " + regions;
     if (s.kind === "focus") return (s.finding ? "מוקד: " + findingNames([s.finding]) + " · " : "") + "אזורים: " + regions;
     if (s.kind === "midreview") return "הערכת ביניים: לבדוק שוב לשון, דופק ותלונות עיקריות ולעדכן את התכנית";
+    if (s.kind === "custom") return s.focus_he || "";
     if (s.kind === "taper") return "ביסוס: פחות נקודות ומרווח ארוך יותר עד המפגש הבא";
     return "סיכום: הערכה מחדש של הלשון, הדופק והתלונות, והחלטה על המשך";
   }
@@ -2079,30 +2211,51 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
   function buildSeries(count) {
     var sessions = T.series(plan, plan.sugg, presentFindings(), count, ctx.state.patient);
     sessions.forEach(function (s) { s.focus_he = sessionFocus(s); s.note_he = ""; });
-    plan.series = { count: count, sessions: sessions, edited: false };
+    plan.series = { count: count, sessions: sessions, edited: false, custom: !!(plan.series && plan.series.custom && plan.series.count === count) };
   }
 
   function seriesPanel() {
     var cur = plan.series ? plan.series.count : 0;
-    if (cur && !plan.series.edited) buildSeries(cur);   // follows the plan until a session is edited
+    if (cur && !plan.series.edited) { var wasCustom = plan.series.custom; buildSeries(cur); plan.series.custom = wasCustom; }   // follows the plan until a session is edited
     var p = el("div", { class: "panel", id: "tx-series" }, [el("h3", { text: "פירוק לסדרת מפגשים" }),
       el("p", { class: "hint", text: "הצעת טיוטה לפי הנקודות שנבחרו: המפגש הראשון מטפל בשורש התבנית, המפגשים באמצע שומרים על גרעין של הנקודות שנבחרו ומוסיפים בכל פעם נקודות לתלונה אחת של המטופל (לפי ההתוויות של הנקודות), והאחרון מוקדש להערכה מחדש. זו חלוקה מוצעת בלי מקור, והמטפל מחליט." })]);
+    // 7 or 14 sessions, or a series of the clinician's own length (1 to 40); in every kind the sessions
+    // can be edited, removed, added and given points.
+    var custom = !!(plan.series && plan.series.custom);
+    var nIn = el("input", { type: "number", min: "1", max: "40", value: custom ? plan.series.sessions.length : 10, style: "width:5em", "aria-label": "מספר מפגשים" });
+    var emptyBox = el("input", { type: "checkbox" });
     p.appendChild(el("div", { class: "checks" }, [[0, "בלי סדרה"], [7, "7 מפגשים"], [14, "14 מפגשים"]].map(function (o) {
-      return el("label", { class: "opt" }, [el("input", { type: "radio", name: "tx-series", checked: cur === o[0], onchange: function () {
+      return el("label", { class: "opt" }, [el("input", { type: "radio", name: "tx-series", checked: cur === o[0] && !custom, onchange: function () {
         if (o[0]) buildSeries(o[0]); else plan.series = null;
         touch();
       } }), o[1]]);
-    })));
+    }).concat([el("label", { class: "opt" }, [el("input", { type: "radio", name: "tx-series", checked: custom, onchange: function () { buildCustom(); } }), "מותאמת אישית"])])));
+    function buildCustom() {
+      var n = Math.max(1, Math.min(40, Math.round(Number(nIn.value) || 10)));
+      if (emptyBox.checked) {
+        var sessions = [];
+        for (var i = 1; i <= n; i++) sessions.push({ n: i, kind: "custom", finding: null, regions: [], points: [], shiatsu: [], focus_he: "", note_he: "" });
+        plan.series = { count: n, sessions: sessions, edited: true, custom: true };
+      } else {
+        buildSeries(n);
+        plan.series.custom = true;
+      }
+      touch();
+    }
+    p.appendChild(el("div", { class: "row series-custom" }, [el("span", { text: "סדרה מותאמת: " }), nIn, el("span", { text: " מפגשים " }),
+      el("label", { class: "opt" }, [emptyBox, "מפגשים ריקים, אמלא בעצמי"]),
+      el("button", { class: "mini", type: "button", text: custom ? "בנייה מחדש" : "בנייה", onclick: buildCustom })]));
     if (!cur) return p;
     if (plan.series.edited) {
       p.appendChild(el("div", { class: "row" }, [el("span", { class: "hint", text: "הסדרה נערכה ידנית ולא מתעדכנת אוטומטית. " }),
-        el("button", { class: "mini", type: "button", text: "בנייה מחדש לפי התכנית", onclick: function () { buildSeries(cur); touch(); } })]));
+        el("button", { class: "mini", type: "button", text: "בנייה מחדש לפי התכנית", onclick: function () { var c = plan.series.custom; buildSeries(plan.series.sessions.length); plan.series.custom = c; touch(); } })]));
     }
     var view = Math.min(plan.series.view || 0, plan.series.sessions.length - 1);
     var shown = plan.series.sessions[view];
     var shownIssues = T.checkSafety({ points: shown.points.map(function (id) { return { id: id, moxa: false }; }),
                                       shiatsu: shown.shiatsu.map(function (id) { return { id: id }; }), herbs: [] }, ctx.state.patient, constraints());
-    p.appendChild(mapBlock("series", shown.points, shown.shiatsu, true, "מפגש " + shown.n + " על הדמות: " + shown.focus_he, warnedIds(shownIssues)));
+    if (shown.points.length || shown.shiatsu.length) p.appendChild(mapBlock("series", shown.points, shown.shiatsu, true, "מפגש " + shown.n + " על הדמות: " + shown.focus_he, warnedIds(shownIssues)));
+    function renumber() { plan.series.sessions.forEach(function (x, i) { x.n = i + 1; }); plan.series.count = plan.series.sessions.length; plan.series.custom = true; }
     var list = el("ol", { class: "sessions" });
     plan.series.sessions.forEach(function (s, k) {
       // the session's own points through the same safety rules (they can differ from the chosen ones)
@@ -2125,12 +2278,38 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
         el("div", {}, ["שיאצו: ", s.shiatsu.length ? chips(s.shiatsu, "shiatsu") : el("span", { class: "hint", text: "אין" })]),
         own.length ? el("div", { class: "flags" }, own.map(function (i) { return el("div", { class: "flag " + i.sev, title: i.rule, text: i.he }); })) : null,
         el("input", { type: "text", class: "note", placeholder: "הערה למפגש", value: s.note_he, oninput: function (e) { s.note_he = e.target.value; edited(); } }),
-        el("button", { class: "mini" + (view === k ? " on" : ""), type: "button", text: view === k ? "מוצג על הדמות" : "הצגה על הדמות",
-          onclick: function () { plan.series.view = k; openMaps.series = true; draw(); } })
+        el("div", { class: "row" }, [
+          sessionAdd(s, function () { edited(); draw(); }),
+          el("button", { class: "mini" + (view === k ? " on" : ""), type: "button", text: view === k ? "מוצג על הדמות" : "הצגה על הדמות",
+            onclick: function () { plan.series.view = k; openMaps.series = true; draw(); } }),
+          plan.series.sessions.length > 1 ? el("button", { class: "mini ghost", type: "button", text: "מחיקת המפגש", onclick: function () {
+            plan.series.sessions.splice(k, 1); renumber(); edited(); plan.series.view = 0; draw(); } }) : null])
       ]));
     });
     p.appendChild(list);
+    if (plan.series.sessions.length < 40) p.appendChild(el("div", { class: "row" }, [el("button", { class: "btn ghost", type: "button", text: "הוספת מפגש בסוף הסדרה", onclick: function () {
+      var last = plan.series.sessions[plan.series.sessions.length - 1];
+      plan.series.sessions.push({ n: 0, kind: "custom", finding: null, regions: [], points: last ? last.points.slice(0, 3) : [], shiatsu: [], focus_he: "", note_he: "" });
+      renumber(); plan.series.edited = true; plan.dirty = true; draw();
+    } })]));
     return p;
+  }
+
+  // A point typed by code into one session of the series (acupuncture, or pressure when allowed).
+  function sessionAdd(sess, done) {
+    var inp = el("input", { type: "text", class: "note short", list: "dl-series-points", placeholder: "הוספת נקודה (קוד)", "aria-label": "הוספת נקודה למפגש " + sess.n });
+    var press = el("input", { type: "checkbox" });
+    function go() {
+      var v = inp.value.trim().split(" ")[0].toUpperCase();
+      if (!tx.points[v]) { inp.setCustomValidity("לא נמצא במאגר"); inp.reportValidity(); return; }
+      var kind = press.checked && T.shiatsuAllowed(v) ? "shiatsu" : "points";
+      if (sess[kind].indexOf(v) === -1) sess[kind].push(v);
+      done();
+    }
+    inp.addEventListener("input", function () { inp.setCustomValidity(""); });
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    if (!document.getElementById("dl-series-points")) document.body.appendChild(el("datalist", { id: "dl-series-points" }, pointsList().map(function (o) { return el("option", { value: o.value, text: o.label }); })));
+    return el("span", { class: "row" }, [inp, el("label", { class: "opt" }, [press, "שיאצו"]), el("button", { class: "mini", type: "button", text: "הוספה", onclick: go })]);
   }
 
   function sevOf(issues, id) {
@@ -2151,19 +2330,100 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
   function riskClass(issues, id) {
     return sevOf(issues, id) || (warningsFor(issues, id).length ? "note" : "");
   }
-  function warnLink(issues, id) {
+  function sevOfList(issues, items) {
+    var s = items.map(function (x) { return sevOf(issues, x.id); });
+    return s.indexOf("red") !== -1 ? "red" : s.indexOf("amber") !== -1 ? "amber" : "";
+  }
+  // Warnings that have no single point or herb (anticoagulants, implanted device, liver or kidney
+  // disease, allergy) concern the whole plan; the pop-up of a point or herb lists them apart.
+  function generalFor(issues, kind) {
+    var re = kind === "herb" ? /ORGAN|ALLERGY/ : /NEEDLING|DEVICE/;
+    return issues.filter(function (i) { return !i.ids.length && re.test(i.rule); });
+  }
+  var SEV_HE = { red: "אדומה", amber: "צהובה", info: "לעיון" };
+  // The count on the safety chapter's heading is made from the same list that the chapter shows.
+  function safetyShown(issues) {
+    return issues.filter(function (i) { return !/^DOSE/.test(i.rule); });
+  }
+  function safetyBadge(issues) {
+    var shown = safetyShown(issues);
+    var n = { red: 0, amber: 0, info: 0 };
+    shown.forEach(function (i) { n[i.sev]++; });
+    var parts = [];
+    if (n.red) parts.push(n.red + " אדומות");
+    if (n.amber) parts.push(n.amber + " צהובות");
+    if (n.info) parts.push(n.info + " לעיון");
+    return { badge: parts.length ? parts.join(" · ") : "לא נמצאה התנגשות", sev: n.red ? "red" : n.amber ? "amber" : "" };
+  }
+
+  // One safety finding as a line: the same node in the safety chapter and in a point's or herb's pop-up.
+  function flagNode(i, issues, anchor) {
+    var caution = /^ACUATLAS/.test(i.rule);
+    return el("div", { class: caution ? "flag info caution" : "flag " + i.sev, title: i.rule, id: anchor ? "warn-" + issues.indexOf(i) : null }, [
+      el("span", { class: "flag-sev", text: SEV_HE[i.sev] + " · " }), i.he,
+      caution ? el("div", { class: "src" }, [el("bdi", { class: "en", dir: "ltr", text: i.note })]) : null,
+      !caution && i.note ? el("span", { class: "en", text: " · " + I.heOr(i.note) }) : null,
+      !caution && i.note && I.he(i.note) ? zh(" " + i.note) : null,
+      i.src && !i.pubmed ? el("span", { class: "id", text: " · " + I.books(i.src) + " " }) : null, i.src && !i.pubmed ? srcLink(i.src) : null,
+      i.pubmed ? pubmedList(i.pubmed) : null]);
+  }
+
+  // The warnings of one point or herb open in a pop-up next to it (user request 2026-12-11), instead
+  // of sending the clinician to the safety chapter. The number on the button is the number of lines
+  // in the pop-up's first list.
+  var pop = null;
+  function closePop() {
+    if (!pop) return;
+    var p = pop; pop = null;
+    p.remove();
+    if (p._anchor) p._anchor.setAttribute("aria-expanded", "false");
+    document.removeEventListener("keydown", popKey, true);
+    document.removeEventListener("pointerdown", popOutside, true);
+    root.removeEventListener("resize", closePop);
+  }
+  function popKey(e) { if (e.key === "Escape" && pop) { var a = pop._anchor; closePop(); if (a && a.isConnected) a.focus(); } }
+  function popOutside(e) { if (pop && !pop.contains(e.target) && !pop._anchor.contains(e.target)) closePop(); }
+  function openPop(btn, id, list, general, issues) {
+    closePop();
+    var close = el("button", { class: "mini ghost pop-x", type: "button", "aria-label": "סגירה", text: "×", onclick: function () { closePop(); btn.focus(); } });
+    pop = el("div", { class: "warn-pop", role: "dialog", "aria-label": "אזהרות: " + T.label(id) }, [
+      el("div", { class: "pop-head" }, [el("b", { text: T.label(id) }), el("span", { class: "id", text: " · " + list.length + (list.length > 1 ? " אזהרות" : " אזהרה") }), close]),
+      el("div", { class: "flags" }, list.map(function (i) { return flagNode(i, issues, false); })),
+      general.length ? el("div", { class: "pop-general" }, [el("div", { class: "hint", text: "בנוסף, אזהרות שחלות על כל התכנית:" }),
+        el("div", { class: "flags" }, general.map(function (i) { return flagNode(i, issues, false); }))]) : null,
+      el("div", { class: "pop-foot" }, [el("a", { href: "#tx-safety", text: "לכל בדיקת הבטיחות", onclick: function (e) {
+        e.preventDefault(); closePop();
+        var t = document.getElementById("tx-safety");
+        if (t) { root.DOTSFold.reveal(t); t.open = true; t.scrollIntoView({ behavior: "smooth", block: "start" }); }
+      } })])]);
+    pop._anchor = btn;
+    document.body.appendChild(pop);
+    var r = btn.getBoundingClientRect();
+    var w = Math.min(440, root.innerWidth - 16);
+    pop.style.width = w + "px";
+    var right = Math.max(8, Math.min(root.innerWidth - r.right, root.innerWidth - w - 8));   // RTL: line up with the button's right edge
+    pop.style.right = right + "px";
+    var top = r.bottom + 6;
+    var h = pop.offsetHeight;
+    if (top + h > root.innerHeight - 8 && r.top - h - 6 > 8) top = r.top - h - 6;
+    pop.style.top = (top + root.scrollY) + "px";
+    btn.setAttribute("aria-expanded", "true");
+    document.addEventListener("keydown", popKey, true);
+    document.addEventListener("pointerdown", popOutside, true);
+    root.addEventListener("resize", closePop);
+    close.focus({ preventScroll: true });
+  }
+  function warnLink(issues, id, kind) {
     var w = warningsFor(issues, id);
     if (!w.length) return null;
-    var target = "warn-" + issues.indexOf(w[0]);
-    return el("a", { class: "warnlink " + (sevOf(issues, id) || "note"), href: "#" + target, title: w.map(function (i) { return i.he; }).join(" · "),
-      text: "⚠ " + (w.length > 1 ? w.length + " אזהרות" : "אזהרה"), onclick: function (e) {
-        e.preventDefault();
-        var t = document.getElementById(target);
-        if (!t) return;
-        for (var d = t.parentElement; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
-        t.scrollIntoView({ behavior: "smooth", block: "center" });
-        t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash");
+    var general = generalFor(issues, kind);
+    var btn = el("button", { class: "warnlink " + (sevOf(issues, id) || "note"), type: "button", "aria-haspopup": "dialog", "aria-expanded": "false",
+      title: "הצגת האזהרות", text: "⚠ " + (w.length > 1 ? w.length + " אזהרות" : "אזהרה"), onclick: function (e) {
+        e.preventDefault(); e.stopPropagation();
+        if (pop && pop._anchor === btn) { closePop(); return; }
+        openPop(btn, id, w, general, issues);
       } });
+    return btn;
   }
 
   function safetyPanel(issues) {
@@ -2192,17 +2452,11 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     if (!shown.length) p.appendChild(el("div", { class: "flag " + (gaps.length ? "amber" : "info"), text: gaps.length
       ? "בנתונים שיש, לא נמצאה התנגשות עם כללי הבטיחות שבמאגר. זה לא אישור: חסרים נתונים."
       : "לא נמצאה התנגשות עם כללי הבטיחות שבמאגר." }));
-    shown.forEach(function (i) {
-      p.appendChild(el("div", { class: "flag " + i.sev, title: i.rule, id: "warn-" + issues.indexOf(i) }, [i.he,
-        i.note ? el("span", { class: "en", text: " · " + I.heOr(i.note) }) : null,
-        i.note && I.he(i.note) ? zh(" " + i.note) : null,
-        i.src && !i.pubmed ? el("span", { class: "id", text: " · " + I.books(i.src) + " " }) : null, i.src && !i.pubmed ? srcLink(i.src) : null,
-        i.pubmed ? pubmedList(i.pubmed) : null]));
-    });
+    shown.forEach(function (i) { p.appendChild(flagNode(i, issues, true)); });
     if (doses.length) p.appendChild(el("div", { class: "flag info", text: "לא נקבע מינון בגרם ל-" + doses.length + " צמחים. המינון הוא החלטה של המטפל, והמערכת לא מציעה אותו." }));
     if (cautions.length) {
       p.appendChild(el("details", {}, [el("summary", { text: "אזהרות דיקור לנקודות שנבחרו (" + cautions.length + ")" })].concat(
-        cautions.map(function (i) { return el("div", { class: "src", id: "warn-" + issues.indexOf(i) }, [el("b", { text: i.ids[0] + ": " }), i.note]); }))));
+        cautions.map(function (i) { return flagNode(i, issues, true); }))));
     }
     return p;
   }
@@ -2265,7 +2519,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
         " ", el("b", { text: s.id }), " ", I.heOr(pt.zh) + " ", zh(pt.zh + " " + pt.py), " ", el("span", { class: "en", text: pt.en })
       ]),
       el("span", { class: "row" }, [
-        warnLink(issues, s.id), approvedMark(s),
+        warnLink(issues, s.id, "point"), approvedMark(s),
         s.score !== undefined ? el("span", { class: "id", text: "ציון " + s.score.toFixed(1) }) : el("span", { class: "id", text: "נוספה ידנית" }),
         s.from ? decisionButtons(kind === "points" ? "point" : "shiatsu", s.id) : null])
     ]));
@@ -2441,7 +2695,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       var herb = tx.herbs[h.id] || { zh: h.id, py: "" };
       var sev = riskClass(issues, h.id);
       tb.appendChild(el("tr", { class: sev ? "risk-" + sev : "" }, [
-        el("td", {}, [el("b", { text: I.heOr(herb.zh) }), " ", zh(herb.zh + " " + herb.py), " ", kindTag(h.id), warnLink(issues, h.id)]),
+        el("td", {}, [el("b", { text: I.heOr(herb.zh) }), " ", zh(herb.zh + " " + herb.py), " ", kindTag(h.id), warnLink(issues, h.id, "herb")]),
         el("td", {}, h.dose_original ? [I.heOr(h.dose_original), " ", zh(h.dose_original)] : []),
         el("td", {}, [el("input", { type: "number", min: "0", step: "0.5", inputmode: "decimal", class: "gram", "aria-label": "גרם " + herb.zh, value: h.dose_g,
           oninput: function (e) { h.dose_g = e.target.value === "" ? "" : Number(e.target.value); plan.dirty = true; },
@@ -2452,6 +2706,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     });
     table.appendChild(tb);
     if (plan.herbs.length) p.appendChild(el("div", { class: "scroll" }, [table]));
+    if (plan.herbs.length) p.appendChild(rxBox(issues));
 
     if (plan.sugg.herbs.length) {
       // Protected species, minerals and animal products are hidden unless asked for (1.7).
@@ -2503,6 +2758,113 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     return el("span", { class: "kind-tag " + k, text: k === "protected" ? "מין מוגן" : k === "mineral" ? "מינרל" : "מן החי" });
   }
 
+
+  // ---- the prescription as a printed page / PDF (user request 2026-12-11) ----
+  // A formal page with the DOTS mark: clinic details (kept in this browser), the patient's name (typed
+  // here or taken from the open record, never saved in the plan), the herbs with grams, how to take
+  // them, and a signature line. It opens the browser's print dialog, where "Save as PDF" makes the file.
+  var RX_CLINIC = "dots-rx-clinic";
+  var LOGO = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><path d="M24 6c-5 6-5 12 0 18s5 12 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="24" cy="15" r="2.2" fill="currentColor"/><circle cx="24" cy="33" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M14 30c3-1 5-3 6-6M34 18c-3 1-5 3-6 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".7"/></svg>';
+  function clinicInfo() {
+    try { return JSON.parse(root.localStorage.getItem(RX_CLINIC) || "{}") || {}; } catch (e) { return {}; }
+  }
+  function esc(t) { return String(t === null || t === undefined ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function gramsOk(h) { return h.dose_g !== "" && h.dose_g !== null && h.dose_g !== undefined && Number(h.dose_g) > 0; }
+
+  function rxBox(issues) {
+    plan.rx = plan.rx || { instructions_he: "", days: "" };
+    var info = clinicInfo();
+    var missing = plan.herbs.filter(function (h) { return !gramsOk(h); });
+    var reds = issues.filter(function (i) { return i.sev === "red"; });
+    var ident = root.TCMRecords && root.TCMRecords.identity ? root.TCMRecords.identity() : null;
+    var patientName = el("input", { type: "text", class: "note", value: ident && ident.name || "", placeholder: "שם המטופל (לא נשמר בתכנית)", "aria-label": "שם המטופל" });
+    var clinicFields = [["clinic", "שם הקליניקה"], ["clinician", "שם המטפל"], ["license", "מספר רישיון / חברות באגודה"], ["address", "כתובת"], ["phone", "טלפון"]].map(function (f) {
+      return el("label", { class: "field" }, [f[1], el("input", { type: "text", class: "note", value: info[f[0]] || "", oninput: function (e) {
+        var cur = clinicInfo(); cur[f[0]] = e.target.value.trim();
+        try { root.localStorage.setItem(RX_CLINIC, JSON.stringify(cur)); } catch (x) { /* storage off */ }
+      } })]);
+    });
+    var msg = el("span", { class: "hint", role: "status" });
+    var btn = el("button", { class: "btn", type: "button", text: "הפקת מרשם (PDF)", onclick: function () {
+      if (missing.length) return;
+      if (reds.length && !root.confirm("יש " + reds.length + " התראות בטיחות אדומות בתכנית. להפיק את המרשם בכל זאת?")) return;
+      printRx(patientName.value.trim());
+      msg.textContent = "נפתח חלון ההדפסה. לשמירה כקובץ בחרו 'שמירה כ-PDF' (Save as PDF) כיעד.";
+    } });
+    if (missing.length) btn.setAttribute("disabled", "");
+    return el("div", { class: "rx-box" }, [
+      el("h4", { text: "מרשם להדפסה" }),
+      el("div", { class: "row" }, [
+        el("label", { class: "field", style: "flex:2;min-width:14em" }, ["הוראות נטילה", el("input", { type: "text", class: "note", value: plan.rx.instructions_he,
+          placeholder: "למשל: לבשל במים 30 דקות, לשתות פעמיים ביום אחרי האוכל", oninput: function (e) { plan.rx.instructions_he = e.target.value; plan.dirty = true; } })]),
+        el("label", { class: "field" }, ["מספר מנות (ימים)", el("input", { type: "number", min: "1", max: "90", style: "width:6em", value: plan.rx.days,
+          oninput: function (e) { plan.rx.days = e.target.value; plan.dirty = true; } })])]),
+      el("label", { class: "field" }, ["שם המטופל על המרשם", patientName]),
+      el("details", { class: "rx-clinic" }, [el("summary", { text: "פרטי הקליניקה על המרשם" + (info.clinic || info.clinician ? ": " + [info.clinic, info.clinician].filter(Boolean).join(", ") : " (עוד לא מולאו)") }),
+        el("div", { class: "rx-grid" }, clinicFields), el("p", { class: "hint", text: "נשמרים בדפדפן הזה בלבד." })]),
+      el("div", { class: "row" }, [btn, missing.length ? el("span", { class: "flag amber", text: "חסר משקל בגרם ל-" + missing.length + " צמחים: " + missing.map(function (h) { return T.label(h.id); }).join(", ") }) : msg])
+    ]);
+  }
+
+  function rxHtml(patientName) {
+    var info = clinicInfo();
+    var today = new Date();
+    var date = today.toLocaleDateString("he-IL");
+    var vid = root.TCMInterviewUI && root.TCMInterviewUI.visitId ? root.TCMInterviewUI.visitId() : "";
+    var days = Number(plan.rx.days) || 0;
+    var total = 0;
+    var rows = plan.herbs.map(function (h, i) {
+      var herb = tx.herbs[h.id] || { zh: h.id, py: "" };
+      var g = Number(h.dose_g) || 0;
+      total += g;
+      return "<tr><td class=n>" + (i + 1) + "</td><td><b>" + esc(I.heOr(herb.zh)) + "</b></td><td class=zh lang=zh>" + esc(herb.zh) + "</td><td class=py lang=en>" + esc(herb.py) +
+        "</td><td class=g>" + esc(g) + "</td>" + (days ? "<td class=g>" + esc(Math.round(g * days * 10) / 10) + "</td>" : "") + "<td>" + esc(h.note) + "</td></tr>";
+    }).join("");
+    var f = plan.formula_id ? tx.formulas[plan.formula_id] : null;
+    var base = f ? esc(I.heOr(f.zh)) + " <span class=zh lang=zh>" + esc(f.zh) + "</span> <span class=py>" + esc(f.py) + "</span>" : plan.free_formula_he ? esc(plan.free_formula_he) : "";
+    var who = [info.clinician, info.license ? "רישיון " + info.license : ""].filter(Boolean).join(" · ");
+    var contact = [info.address, info.phone].filter(Boolean).join(" · ");
+    var title = "מרשם " + (vid ? vid + " " : "") + today.toISOString().slice(0, 10);
+    return '<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;700&display=swap">' +
+      '<style>@page{size:A4;margin:16mm 15mm}*{box-sizing:border-box}body{margin:0;font-family:Heebo,"Segoe UI",Arial,sans-serif;color:#2a2619;font-size:11.5pt;line-height:1.5}' +
+      'header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #4f6b3a;padding-bottom:10px}header svg{width:54px;height:54px;color:#4f6b3a;flex:none}' +
+      '.brand{font-weight:300;font-size:22pt;letter-spacing:.04em;line-height:1}.brand small{display:block;font-size:9pt;letter-spacing:0;color:#6b6352;margin-top:4px}' +
+      '.clinic{margin-inline-start:auto;text-align:left;font-size:10pt;color:#2a2619}.clinic b{font-size:12pt;font-weight:500}' +
+      'h1{font-weight:400;font-size:17pt;margin:18px 0 6px;color:#4f6b3a}.meta{display:flex;flex-wrap:wrap;gap:6px 28px;font-size:10.5pt;margin-bottom:12px}.meta b{font-weight:500}' +
+      '.base{margin:6px 0 10px;font-size:11.5pt}table{width:100%;border-collapse:collapse;font-size:10.5pt}th{background:#e6ebd9;font-weight:500;text-align:right;padding:6px 8px;border-bottom:1px solid #4f6b3a}' +
+      'td{padding:5px 8px;border-bottom:1px solid #ddd5c4;vertical-align:top}td.n{color:#6b6352;width:2em}td.g{text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}' +
+      '.zh{font-family:"Noto Serif SC","Songti SC",serif}.py{direction:ltr;unicode-bidi:isolate;color:#6b6352;font-size:9.5pt}tfoot td{font-weight:500;border-top:1px solid #4f6b3a;border-bottom:0}' +
+      '.instr{margin-top:14px;padding:10px 12px;border:1px solid #ddd5c4;border-radius:8px}.instr b{font-weight:500}' +
+      '.sign{display:flex;justify-content:space-between;gap:30px;margin-top:40px}.sign div{flex:1;border-top:1px solid #2a2619;padding-top:4px;font-size:9.5pt;color:#6b6352}' +
+      'footer{margin-top:26px;font-size:8.5pt;color:#6b6352;border-top:1px solid #ddd5c4;padding-top:6px}</style></head><body>' +
+      '<header>' + LOGO + '<div class=brand>DOTS<small>יועץ קליני לרפואה סינית</small></div>' +
+      '<div class=clinic>' + (info.clinic ? "<b>" + esc(info.clinic) + "</b><br>" : "") + (who ? esc(who) + "<br>" : "") + esc(contact) + '</div></header>' +
+      '<h1>מרשם צמחי מרפא</h1>' +
+      '<div class=meta><span><b>תאריך:</b> ' + esc(date) + '</span>' + (patientName ? '<span><b>שם המטופל:</b> ' + esc(patientName) + '</span>' : '<span><b>שם המטופל:</b> ____________________</span>') +
+      (vid ? '<span><b>מספר ביקור:</b> <bdi>' + esc(vid) + '</bdi></span>' : "") + (days ? '<span><b>מספר מנות:</b> ' + days + '</span>' : "") + '</div>' +
+      (base ? '<div class=base><b>מרשם בסיס:</b> ' + base + '</div>' : "") +
+      '<table><thead><tr><th></th><th>צמח</th><th>סינית</th><th>פין-יין</th><th>גרם למנה</th>' + (days ? '<th>סה״כ גרם</th>' : "") + '<th>הערה</th></tr></thead><tbody>' + rows + '</tbody>' +
+      '<tfoot><tr><td></td><td colspan=3>סה״כ ' + plan.herbs.length + ' צמחים</td><td class=g>' + (Math.round(total * 10) / 10) + '</td>' + (days ? '<td class=g>' + (Math.round(total * days * 10) / 10) + '</td>' : "") + '<td></td></tr></tfoot></table>' +
+      (plan.rx.instructions_he ? '<div class=instr><b>הוראות נטילה:</b> ' + esc(plan.rx.instructions_he) + '</div>' : "") +
+      '<div class=sign><div>חתימת המטפל</div><div>חותמת</div></div>' +
+      '<footer>המרשם נקבע על ידי המטפל. המינונים בגרם הם החלטה של המטפל. יש להתייעץ עם המטפל לפני שילוב עם תרופות, בהיריון או בהנקה.</footer>' +
+      '</body></html>';
+  }
+
+  function printRx(patientName) {
+    var old = document.getElementById("rx-frame");
+    if (old) old.remove();
+    var fr = el("iframe", { id: "rx-frame", title: "מרשם להדפסה", style: "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0" });
+    document.body.appendChild(fr);
+    var d = fr.contentWindow.document;
+    d.open(); d.write(rxHtml(patientName)); d.close();
+    var go = function () { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { /* print blocked */ } };
+    // wait for the web font, so the page prints in Heebo and not in a fallback
+    if (d.fonts && d.fonts.ready) d.fonts.ready.then(function () { setTimeout(go, 50); }); else setTimeout(go, 400);
+  }
+  api.rxHtml = function (name) { return rxHtml(name); };   // for tests
+
   function exportPlan(issues) {
     var rep = ctx.report;
     return {
@@ -2520,12 +2882,14 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       acupuncture: plan.points.map(function (p) { return { point_id: p.id, technique: p.technique, moxa: p.moxa, note_he: p.note, origin: p.origin }; }),
       herbal: {
         free_formula_he: !plan.formula_id && plan.free_formula_he ? plan.free_formula_he : null,
+        instructions_he: plan.rx && plan.rx.instructions_he || null,
+        doses: plan.rx && Number(plan.rx.days) || null,
         base_formula: plan.formula_id ? { formula_id: plan.formula_id, zh: tx.formulas[plan.formula_id].zh, he: I.he(tx.formulas[plan.formula_id].zh) || null, source: tx.formulas[plan.formula_id].src,
           pregnancy_override: plan.formula_override && plan.formula_override.formula_id === plan.formula_id ? plan.formula_override : null } : null,
         herbs: plan.herbs.map(function (h) { return { herb_id: h.id, zh: (tx.herbs[h.id] || {}).zh, he: I.he((tx.herbs[h.id] || {}).zh) || null, dose_original: h.dose_original || null, dose_g: h.dose_g === "" ? null : h.dose_g, note_he: h.note, origin: h.origin }; })
       },
       shiatsu: plan.shiatsu.map(function (p) { return { point_id: p.id, note_he: p.note, origin: p.origin }; }),
-      series: plan.series ? { sessions_planned: plan.series.count, edited: plan.series.edited, sessions: plan.series.sessions.map(function (x) {
+      series: plan.series ? { sessions_planned: plan.series.sessions.length, custom: !!plan.series.custom, edited: plan.series.edited, sessions: plan.series.sessions.map(function (x) {
         return { n: x.n, kind: x.kind, focus_he: x.focus_he, focus_finding: x.finding, regions: x.regions, acupuncture: x.points, shiatsu: x.shiatsu, note_he: x.note_he };
       }) } : null,
       followup: { interval: plan.followup.interval, sessions: plan.followup.sessions === "" ? null : Number(plan.followup.sessions), notes_he: plan.followup.notes_he },
@@ -3250,14 +3614,17 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var ms = pt.medications_status || (pt.medications ? "listed" : "unanswered");
     var save = el("button", { class: "btn", type: "button", text: "עדכון" });
     var box = el("details", { class: "panel", id: "pt-details" }, [
-      el("summary", { text: "פרטי המטופל לבדיקת הבטיחות" + (gaps.length ? " · חסר: " + gaps.map(function (g) { return window.TCMEngine.GAP_HE[g]; }).join(", ") : "") }),
+      el("summary", { class: "fold-head", text: "פרטי המטופל לבדיקת הבטיחות" + (gaps.length ? " · חסר: " + gaps.map(function (g) { return window.TCMEngine.GAP_HE[g]; }).join(", ") : "") }),
       el("div", { class: "row" }, [el("span", { text: "גיל:" }), age]),
       el("div", { class: "row" }, [el("span", { text: "מין:" }), radio("sex", "F", "אישה", pt.sex), radio("sex", "M", "גבר", pt.sex), radio("sex", "X", "לא נמסר", pt.sex === "F" || pt.sex === "M" ? pt.sex : "X")]),
       el("div", { class: "row" }, [el("span", { text: "היריון:" }), radio("preg", "yes", "כן / אפשרי", pt.pregnancy), radio("preg", "no", "לא", pt.pregnancy),
         radio("preg", "unknown", "לא אושר", pt.pregnancy === "yes" || pt.pregnancy === "no" ? null : "unknown")]),
       el("div", { class: "row" }, [el("span", { text: "תרופות:" }), meds, radio("ms", "none", "אין (אושר)", ms)]),
       save]);
-    if (gaps.length) box.setAttribute("open", "");
+    // folded like the other chapters; the open state survives the redraw after "עדכון"
+    box.classList.add("fold");
+    if (window.DOTSFold.isOpen("clin:details")) box.open = true;
+    box.addEventListener("toggle", function () { window.DOTSFold.remember("clin:details", box.open); });
     save.addEventListener("click", function () {
       var v = function (n) { return (box.querySelector("input[name=pd-" + n + "]:checked") || {}).value; };
       var sex = v("sex");
@@ -3425,6 +3792,12 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var yes = findingsList.filter(function (f) { return f.value === "present"; });
     var no = findingsList.filter(function (f) { return f.value === "absent"; });
     var dq = rep.discriminating_questions[0];
+    var F = window.DOTSFold;
+    // The summary stays open; every chapter below it opens folded to its heading (user request
+    // 2026-12-11), with a count next to each heading. An urgent warning keeps its chapter open.
+    var shownFlags = started ? rep.flags : [];
+    var redFlags = shownFlags.filter(function (f) { return f.severity === "red"; }).length;
+    var lead = rep.differential[0];
     var children = [
       scenarioBanner(),
       el("div", { class: "panel" }, [
@@ -3437,31 +3810,33 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
         ]),
         dq ? el("p", { style: "margin:0;font-size:.92rem", text: "שאלת הבחנה מוצעת: " + dq.question_he }) : null
       ]),
-      flagBox,
+      F.toolbar(function () { return clin; }, "clin:"),
+      shownFlags.length ? F.section("clin:flags", [el("h3", { text: "התראות" })], [flagBox],
+        { badge: String(shownFlags.length) + (redFlags ? " · " + redFlags + " דחופות" : ""), sev: redFlags ? "red" : "amber", force: redFlags > 0, cls: "panel" }) : null,
       started ? patientDetails() : null,
-      el("div", { class: "grid2" }, [objectivePanel("tongue", "לשון"), objectivePanel("pulse", "דופק")]),
-      el("div", { class: "panel" }, [
-        el("h3", { text: "ממצאים מהראיון (" + yes.length + " קיימים, " + no.length + " נשללו)" }),
+      F.section("clin:objective", [el("h3", { text: "לשון ודופק" })],
+        [el("div", { class: "grid2" }, [objectivePanel("tongue", "לשון"), objectivePanel("pulse", "דופק")])],
+        { badge: objective.tongue === null && objective.pulse === null ? "לא נבדקו" : (objective.tongue !== null ? "לשון ✓" : "") + (objective.tongue !== null && objective.pulse !== null ? " · " : "") + (objective.pulse !== null ? "דופק ✓" : ""), cls: "panel" }),
+      F.section("clin:findings", [el("h3", { text: "ממצאים מהראיון" })], [
         el("div", { class: "understood", style: "justify-self:start;max-width:none" },
           yes.map(function (f) { return el("span", { class: "chip", text: f.label_he, title: f.verbatim_he || "" }); })
             .concat(no.map(function (f) { return el("span", { class: "chip neg", text: f.label_he }); }))),
         el("p", { style: "margin:0;font-size:.9rem", text: "תרופות ורקע: " + (state.patient.medications ||
           (state.patient.medications_status === "none" ? "אין (המטופל סימן במפורש)" : "לא ענה על השאלה")) }),
         state.patient.duration_he ? el("p", { style: "margin:0;font-size:.9rem", text: "משך, כפי שנכתב: " + state.patient.duration_he }) : null
-      ]),
-      el("div", { class: "row" }, [el("h2", { text: "תבניות אפשריות" }),
+      ], { badge: yes.length + " קיימים · " + no.length + " נשללו", cls: "panel" }),
+      toAsk ? F.panel(toAsk, "clin:ask", { badge: String(toAsk.querySelectorAll("li").length) }) : null,
+      F.section("clin:patterns", [el("h3", { text: "תבניות אפשריות" })], [
         el("label", { class: "hint", title: "1,311 תבניות מהתקן הסיני GB/T 16751.2 שאינן ברשימת WHO 2022. הן מקבלות משקל נמוך יותר בדירוג." }, [
-          gbToggle(),
-          " כולל תבניות מהתקן הסיני"])])
+          gbToggle(), " כולל תבניות מהתקן הסיני"]),
+        dxs.length ? dxs : el("p", { class: "empty", text: "עוד אין מספיק ממצאים. השלימו את הראיון בלשונית 'ראיון המטופל', או לחצו על 'מילוי מקרה לדוגמה'." })
+      ], { badge: dxs.length ? dxs.length + " · מובילה: " + (lead.names.he || lead.names.en || lead.names.zh) : "אין עדיין", cls: "panel" })
     ];
-    if (toAsk) children.push(toAsk);
-    if (!dxs.length) children.push(el("p", { class: "empty", text: "עוד אין מספיק ממצאים. השלימו את הראיון בלשונית 'ראיון המטופל', או לחצו על 'מילוי מקרה לדוגמה'." }));
-    children = children.concat(dxs);
     if (window.TCMTreatmentUI) {
       var txSection = el("section", { id: "tx", class: "txwrap" });
       children.push(txSection);
     }
-    children.push(el("details", {}, [el("summary", { text: "DiagnosticReport (JSON)" }), el("div", { class: "row", style: "margin:8px 0" }, [copy]), pre]));
+    children.push(F.section("clin:json", [el("span", { text: "DiagnosticReport (JSON)" })], [el("div", { class: "row", style: "margin:8px 0" }, [copy]), pre]));
     children.forEach(function (c) { if (c) clin.appendChild(c); });
     if (txSection) window.TCMTreatmentUI.render(txSection, { report: rep, state: state, featById: E.featById });
     saveDraft();
@@ -3478,7 +3853,8 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     document.getElementById("tab-clin").setAttribute("aria-selected", which === "clin");
     document.getElementById("view-patient").hidden = which !== "patient";
     clin.hidden = which !== "clin";
-    if (which === "clin") renderClinician();
+    // opening the summary tab starts with every chapter folded to its heading
+    if (which === "clin") { window.DOTSFold.reset("clin:"); window.DOTSFold.reset("tx:"); renderClinician(); }
     window.scrollTo(0, 0);
   }
   if (PATIENT) { start(); return; }
@@ -3731,8 +4107,37 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     { name: "אורי מזרחי (דוגמה)", phone: "050-0000006", case: null, age: null, sex: null, status: "awaiting_patient", since: 1 }
   ];
 
-  function workday(d, db) { return CFG_workdays(db).indexOf(pyDay(d)) !== -1 && !daysOff(db)[iso(d)]; }
-  function CFG_workdays(db) { return db.workdays; }
+  // Holidays (closed) and other named days (open unless set) for 2026-2028, from server/hebcal.py.
+  var HOLIDAYS = {"2026-04-02": "פסח", "2026-04-08": "שביעי של פסח", "2026-04-22": "יום העצמאות", "2026-05-22": "שבועות", "2026-09-12": "ראש השנה", "2026-09-13": "ראש השנה", "2026-09-21": "יום כיפור", "2026-09-26": "סוכות", "2026-10-03": "שמיני עצרת", "2027-04-22": "פסח", "2027-04-28": "שביעי של פסח", "2027-05-12": "יום העצמאות", "2027-06-11": "שבועות", "2027-10-02": "ראש השנה", "2027-10-03": "ראש השנה", "2027-10-11": "יום כיפור", "2027-10-16": "סוכות", "2027-10-23": "שמיני עצרת", "2028-04-11": "פסח", "2028-04-17": "שביעי של פסח", "2028-05-02": "יום העצמאות", "2028-05-31": "שבועות", "2028-09-21": "ראש השנה", "2028-09-22": "ראש השנה", "2028-09-30": "יום כיפור", "2028-10-05": "סוכות", "2028-10-12": "שמיני עצרת"};
+  var OBSERVANCES = {"2026-02-02": "ט״ו בשבט", "2026-03-03": "פורים", "2026-04-01": "ערב פסח", "2026-04-03": "חול המועד פסח", "2026-04-04": "חול המועד פסח", "2026-04-05": "חול המועד פסח", "2026-04-06": "חול המועד פסח", "2026-04-07": "חול המועד פסח", "2026-04-14": "יום השואה", "2026-04-21": "יום הזיכרון", "2026-05-05": "ל״ג בעומר", "2026-05-21": "ערב שבועות", "2026-07-23": "תשעה באב", "2026-09-11": "ערב ראש השנה", "2026-09-20": "ערב יום כיפור", "2026-09-25": "ערב סוכות", "2026-09-27": "חול המועד סוכות", "2026-09-28": "חול המועד סוכות", "2026-09-29": "חול המועד סוכות", "2026-09-30": "חול המועד סוכות", "2026-10-01": "חול המועד סוכות", "2026-10-02": "הושענא רבה", "2026-12-05": "חנוכה", "2026-12-06": "חנוכה", "2026-12-07": "חנוכה", "2026-12-08": "חנוכה", "2026-12-09": "חנוכה", "2026-12-10": "חנוכה", "2026-12-11": "חנוכה", "2026-12-12": "חנוכה", "2027-01-23": "ט״ו בשבט", "2027-03-23": "פורים", "2027-04-21": "ערב פסח", "2027-04-23": "חול המועד פסח", "2027-04-24": "חול המועד פסח", "2027-04-25": "חול המועד פסח", "2027-04-26": "חול המועד פסח", "2027-04-27": "חול המועד פסח", "2027-05-04": "יום השואה", "2027-05-11": "יום הזיכרון", "2027-05-25": "ל״ג בעומר", "2027-06-10": "ערב שבועות", "2027-08-12": "תשעה באב", "2027-10-01": "ערב ראש השנה", "2027-10-10": "ערב יום כיפור", "2027-10-15": "ערב סוכות", "2027-10-17": "חול המועד סוכות", "2027-10-18": "חול המועד סוכות", "2027-10-19": "חול המועד סוכות", "2027-10-20": "חול המועד סוכות", "2027-10-21": "חול המועד סוכות", "2027-10-22": "הושענא רבה", "2027-12-25": "חנוכה", "2027-12-26": "חנוכה", "2027-12-27": "חנוכה", "2027-12-28": "חנוכה", "2027-12-29": "חנוכה", "2027-12-30": "חנוכה", "2027-12-31": "חנוכה", "2028-01-01": "חנוכה", "2028-02-12": "ט״ו בשבט", "2028-03-12": "פורים", "2028-04-10": "ערב פסח", "2028-04-12": "חול המועד פסח", "2028-04-13": "חול המועד פסח", "2028-04-14": "חול המועד פסח", "2028-04-15": "חול המועד פסח", "2028-04-16": "חול המועד פסח", "2028-04-24": "יום השואה", "2028-05-01": "יום הזיכרון", "2028-05-14": "ל״ג בעומר", "2028-05-30": "ערב שבועות", "2028-08-01": "תשעה באב", "2028-09-20": "ערב ראש השנה", "2028-09-29": "ערב יום כיפור", "2028-10-04": "ערב סוכות", "2028-10-06": "חול המועד סוכות", "2028-10-07": "חול המועד סוכות", "2028-10-08": "חול המועד סוכות", "2028-10-09": "חול המועד סוכות", "2028-10-10": "חול המועד סוכות", "2028-10-11": "הושענא רבה", "2028-12-13": "חנוכה", "2028-12-14": "חנוכה", "2028-12-15": "חנוכה", "2028-12-16": "חנוכה", "2028-12-17": "חנוכה", "2028-12-18": "חנוכה", "2028-12-19": "חנוכה", "2028-12-20": "חנוכה"};
+  // Hours of availability, as server/practice.py: a weekly pattern by Python weekday, and single
+  // dates set apart (hours [] = closed); a date set apart wins over the pattern and over a holiday.
+  function weekHours(db) {
+    if (db.week_hours) return db.week_hours;
+    var w = {}; db.workdays.forEach(function (d) { w[String(d)] = [["09:00", "19:00"]]; }); return w;
+  }
+  function availability(db, d) {
+    var key = iso(d), off = daysOff(db), hol = off[key] || null, dh = (db.day_hours || {})[key];
+    if (dh) return { day: key, open: dh.hours.length > 0, hours: dh.hours, source: "date", label: dh.label || "", holiday: hol };
+    if (hol) return { day: key, open: false, hours: [], source: HOLIDAYS[key] ? "holiday" : "day_off", label: hol, holiday: hol };
+    var h = weekHours(db)[String(pyDay(d))] || [];
+    return { day: key, open: h.length > 0, hours: h, source: "week", label: "", holiday: null };
+  }
+  function workday(d, db, hm) {
+    var a = availability(db, d);
+    return a.open && (!hm || a.hours.some(function (r) { return r[0] <= hm && hm < r[1]; }));
+  }
+  function ranges(v) {
+    if (!Array.isArray(v) || v.length > 4) throw E(422, "hours must be a list of up to 4 [start, end] pairs");
+    var out = v.map(function (r) {
+      var a = String(r[0]), b = String(r[1]);
+      if (!/^\d\d:\d\d$/.test(a) || !/^\d\d:\d\d$/.test(b)) throw E(422, "hours must be HH:MM");
+      if (a >= b) throw E(422, "a range must end after it starts");
+      return [a, b];
+    }).sort();
+    for (var i = 1; i < out.length; i++) if (out[i][0] < out[i - 1][1]) throw E(422, "ranges overlap");
+    return out;
+  }
   function daysOff(db) { return Object.assign({}, CFG.days_off, db.days_off); }
 
   function seed() {
@@ -3838,12 +4243,16 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var step = perWeek === 2 ? [3, 4] : [7];
     for (var i = 0; i < length; i++) {
       var want = new Date(d), x = new Date(d), why = null;
-      for (var g = 0; g < 14 && !workday(x, db); g++) { why = why || daysOff(db)[iso(x)] || "לא יום עבודה"; x = addDays(x, 1); }
+      for (var g = 0; g < 60 && !workday(x, db, time); g++) {
+        if (!why) { var av = availability(db, x); why = av.label || av.holiday || (av.open ? "מחוץ לשעות הפעילות" : "לא יום עבודה"); }
+        x = addDays(x, 1);
+      }
       if (iso(x) !== iso(want)) moved.push({ from: iso(want), why: why, to: iso(x) });
       out.push(stamp(at(x, +hm[0], +hm[1])));
       d = addDays(d, step[i % step.length]);
     }
-    var fu = nextWork(db, addDays(parse(out[out.length - 1]), 14));
+    var fu = addDays(parse(out[out.length - 1]), 14);
+    for (var k = 0; k < 60 && !workday(fu, db, time); k++) fu = addDays(fu, 1);
     return { sessions: out, followup: stamp(at(fu, +hm[0], +hm[1])), moved: moved };
   }
   function makeSeries(db, recordId, start, time, length, perWeek, firstKind, packageId, planVersion) {
@@ -3876,6 +4285,30 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
   }
   function sortAppts(list) { return list.slice().sort(function (a, b) { return a.ts - b.ts; }); }
   function activeCodes(r) { return db.alerts.filter(function (a) { return a.record_id === r && a.active; }).map(function (a) { return a.code; }); }
+  // Statistics of one patient, as server/practice.py patient_stats (counts and scores, no free text).
+  function patientStats(id) {
+    var today = iso(new Date());
+    var appts = sortAppts(db.appts.filter(function (a) { return a.record_id === id; }));
+    var done = appts.filter(function (a) { return a.status === "done"; });
+    var missed = appts.filter(function (a) { return a.status === "no_show"; }).length;
+    var up = appts.filter(function (a) { return a.start.slice(0, 10) >= today && ["booked", "confirmed", "change_requested"].indexOf(a.status) !== -1; });
+    var outs = db.outcomes.filter(function (o) { return o.record_id === id; }).sort(function (a, b) { return a.at - b.at; })
+      .map(function (o) { return { at: o.at, s1: o.s1, s2: o.s2, activity: o.activity, wellbeing: o.wellbeing }; });
+    var acc = account(id);
+    return {
+      record_id: id, visits: done.length, no_show: missed, cancelled: appts.filter(function (a) { return a.status === "cancelled"; }).length,
+      attendance: done.length + missed ? Math.round(1000 * done.length / (done.length + missed)) / 1000 : null,
+      first_visit: done.length ? done[0].start.slice(0, 10) : null, last_visit: done.length ? done[done.length - 1].start.slice(0, 10) : null,
+      next_visit: up.length ? up[0].start : null, upcoming: up.length,
+      series: db.series.filter(function (x) { return x.record_id === id; }).map(function (x) {
+        return { length: x.length, done: db.appts.filter(function (a) { return a.series_id === x.id && a.series_no > 0 && a.status === "done"; }).length };
+      }),
+      mymop: { n: outs.length, first: outs[0] || null, last: outs.length > 1 ? outs[outs.length - 1] : null,
+               change_s1: outs.length > 1 && outs[0].s1 !== null && outs[outs.length - 1].s1 !== null ? outs[0].s1 - outs[outs.length - 1].s1 : null },
+      notes: db.notes.filter(function (n) { return n.record_id === id; }).map(function (n) { return n.id; }).filter(function (x, i, l) { return l.indexOf(x) === i; }).length,
+      account: { charged: acc.charged, paid: acc.paid, balance: acc.balance }
+    };
+  }
   function account(r) {
     var visits = db.appts.filter(function (a) { return a.record_id === r && a.status === "done"; });
     var pk = db.packages.filter(function (p) { return p.record_id === r; }).map(function (p) {
@@ -3960,7 +4393,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
 
     ["GET", /^\/pm\/config$/, function () {
       var c = JSON.parse(JSON.stringify(CFG));
-      c.kinds = db.kinds; c.workdays = db.workdays; c.days_off = daysOff(db);
+      c.kinds = db.kinds; c.workdays = db.workdays; c.days_off = daysOff(db); c.week_hours = weekHours(db);
       c.whatsapp.send_hours = db.wa.send_hours; c.whatsapp.reminder_time = db.wa.reminder_time; c.whatsapp.address = db.wa.address;
       c.whatsapp.templates.forEach(function (t) { if (db.wa.meta_names[t.id]) t.meta_name = db.wa.meta_names[t.id]; });
       c.gcal.title = db.gcal_title;
@@ -4005,7 +4438,8 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     ["GET", /^\/pm\/calendar$/, function (m, b, q) {
       var start = q.start, days = +(q.days || 7), end = iso(addDays(parse(start), days)), off = {}, all = daysOff(db);
       Object.keys(all).forEach(function (d) { if (d >= start && d < end) off[d] = all[d]; });
-      return { start: start, days: days, days_off: off, workdays: db.workdays, gcal: gcal(),
+      var av = []; for (var i = 0; i < days; i++) av.push(availability(db, addDays(parse(start), i)));
+      return { start: start, days: days, days_off: off, workdays: db.workdays, gcal: gcal(), availability: av,
         appointments: sortAppts(db.appts.filter(function (a) { return a.start >= start && a.start < end; })).map(function (a) { return Object.assign({}, a, { name: nameOf(a.record_id) }); }) };
     }],
     ["POST", /^\/pm\/appointments$/, function (m, b) {
@@ -4241,7 +4675,39 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       if (b.label) k.label = b.label; if (b.minutes > 0) k.minutes = b.minutes; if (b.price >= 0) k.price = b.price;
       return { ok: true };
     }],
-    ["PUT", /^\/pm\/workdays$/, function (m, b) { db.workdays = (b.days || []).map(Number); return { ok: true }; }],
+    ["PUT", /^\/pm\/workdays$/, function (m, b) {
+      var w = weekHours(db), next = {};
+      db.workdays = (b.days || []).map(Number);
+      db.workdays.forEach(function (d) { next[String(d)] = w[String(d)] || [["09:00", "19:00"]]; });
+      db.week_hours = next;
+      return { ok: true };
+    }],
+    ["GET", /^\/pm\/availability$/, function (m, b, q) {
+      var ym = q.month || iso(new Date()).slice(0, 7), first = parse(ym + "-01"), days = [];
+      for (var d = new Date(first); d.getMonth() === first.getMonth(); d = addDays(d, 1)) {
+        var a = availability(db, d), key = iso(d);
+        a.observance = OBSERVANCES[key] || null;
+        a.appointments = db.appts.filter(function (x) { return x.status !== "cancelled" && x.start.slice(0, 10) === key; }).length;
+        days.push(a);
+      }
+      return { month: ym, days: days, week_hours: weekHours(db) };
+    }],
+    ["PUT", /^\/pm\/week-hours$/, function (m, b) {
+      var clean = {};
+      Object.keys(b.hours || {}).forEach(function (k) { var r = ranges(b.hours[k]); if (r.length) clean[String(+k)] = r; });
+      db.week_hours = clean;
+      db.workdays = Object.keys(clean).map(Number).sort();
+      return { week_hours: clean };
+    }],
+    ["PUT", /^\/pm\/day-hours$/, function (m, b) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(String(b.day))) throw E(422, "day must be YYYY-MM-DD");
+      db.day_hours = db.day_hours || {};
+      if (b.reset) { delete db.day_hours[b.day]; delete db.days_off[b.day]; return { day: null }; }
+      db.day_hours[b.day] = { hours: ranges(b.hours || []), label: String(b.label || "").slice(0, 80) };
+      return { day: db.day_hours[b.day] };
+    }],
+    ["GET", /^\/pm\/stats\/patients$/, function () { return { patients: db.records.map(function (r) { return patientStats(r.record_id); }) }; }],
+    ["GET", /^\/pm\/records\/([^/]+)\/stats$/, function (m) { if (!rec(m[1])) throw E(404, "no such record"); return patientStats(m[1]); }],
     ["PUT", /^\/pm\/days-off$/, function (m, b) { if (!b.day) throw E(422, "day is required"); db.days_off[b.day] = b.label || "חופש"; return { ok: true }; }],
     ["POST", /^\/pm\/backup$/, function () { db.backup = { file: "records-" + stamp(new Date()).replace(/[-:T]/g, "").slice(0, 12) + ".db.gz.enc (הדגמה)", at: now() }; return { file: db.backup.file }; }],
     ["POST", /^\/pm\/backup\/check$/, function () {
@@ -4687,6 +5153,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     waResult: waResult, waReason: waReason, patientUrl: patientUrl,
     open: openRecord,
     active: function () { return !!active && window.TCMInterviewUI.recordId() === active.record_id; },
+    identity: function () { return active && window.TCMInterviewUI.recordId() === active.record_id ? active.identity || null : null; },
     savePlan: function (plan) {
       var rid = active.record_id;
       plan.record_id = rid;
@@ -4780,6 +5247,7 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var bar = document.getElementById("record-bar"); if (bar) bar.hidden = true;
     document.querySelectorAll("nav.tabs button").forEach(function (b) { b.setAttribute("aria-selected", String(tabs[key] === b)); });
     try { history.replaceState(null, "", "#pm-" + key); } catch (e) { /* ignore */ }
+    if (key === "admin" && window.DOTSFold) window.DOTSFold.reset("pm-admin:");
     load(key, arg);
   }
   function load(key, arg) {
@@ -4910,11 +5378,14 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
     var grid = el("div", { class: "pm-week" });
     for (var i = 0; i < 7; i++) {
       var d = addDays(calStart, i), key = iso(d);
-      var work = c.workdays.indexOf((d.getDay() + 6) % 7) !== -1;
+      // hours of availability of the date (weekly pattern, a date set apart, or a holiday)
+      var av = (c.availability || [])[i] || { open: c.workdays.indexOf((d.getDay() + 6) % 7) !== -1 && !c.days_off[key], hours: [], label: c.days_off[key] || "" };
       var items = c.appointments.filter(function (a) { return a.start.slice(0, 10) === key; });
-      if (!work && !items.length) continue;
-      var col = el("div", { class: "pm-day" + (c.days_off[key] ? " off" : "") + (key === iso(new Date()) ? " today" : "") }, [
-        el("div", { class: "pm-dayhead" }, [el("b", { text: DAYS_SUN[d.getDay()] }), " " + d.getDate() + "." + (d.getMonth() + 1), c.days_off[key] ? el("span", { class: "hint", text: " · " + c.days_off[key] }) : null])
+      if (!av.open && !items.length && !av.label) continue;
+      var note = av.open ? hoursText(av.hours) : "סגור" + (av.label ? " · " + av.label : "");
+      if (av.open && av.label) note += " · " + av.label;
+      var col = el("div", { class: "pm-day" + (av.open ? "" : " off") + (key === iso(new Date()) ? " today" : "") }, [
+        el("div", { class: "pm-dayhead" }, [el("b", { text: DAYS_SUN[d.getDay()] }), " " + d.getDate() + "." + (d.getMonth() + 1), note ? el("span", { class: "hint", text: " · " + note }) : null])
       ]);
       items.forEach(function (a) { col.appendChild(apptChip(a)); });
       if (!items.length) col.appendChild(el("p", { class: "empty", text: "פנוי" }));
@@ -4971,12 +5442,12 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
           el("span", { class: "mini-row" }, [ident.phone ? el("span", { class: "hint", text: ident.phone }) : null,
             c.record.status !== "awaiting_patient" ? el("button", { class: "mini", type: "button", text: "הסיכום הקליני", onclick: function () { window.TCMRecords.open(rid); } }) : null,
             el("button", { class: "mini ghost", type: "button", text: "תיק אחר", onclick: function () { show("card"); } })])]),
-        el("nav", { class: "pm-rail" }, [["alerts", "התראות"], ["visits", "תורים וסדרות"], ["notes", "הערות ביקור"], ["mymop", "מדד MYMOP"], ["consent", "הסכמות"], ["wa", "וואטסאפ"], ["pay", "תשלומים"], ["timeline", "ציר זמן"]].map(function (x) {
+        el("nav", { class: "pm-rail" }, [["pstats", "מספרים"], ["alerts", "התראות"], ["visits", "תורים וסדרות"], ["notes", "הערות ביקור"], ["mymop", "מדד MYMOP"], ["consent", "הסכמות"], ["wa", "וואטסאפ"], ["pay", "תשלומים"], ["timeline", "ציר זמן"]].map(function (x) {
           return el("a", { href: "#pm-c-" + x[0], text: x[1], onclick: function (e) { e.preventDefault(); var t = document.getElementById("pm-c-" + x[0]); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); } });
         }))
       ]));
       var reload = function () { load("card", rid); };
-      [alertsPanel, visitsPanel, notesPanel, mymopPanel, consentPanel, waPanel, payPanel, timelinePanel].forEach(function (f) { v.appendChild(f(c, reload)); });
+      [patientStatsPanel, alertsPanel, visitsPanel, notesPanel, mymopPanel, consentPanel, waPanel, payPanel, timelinePanel].forEach(function (f) { v.appendChild(f(c, reload)); });
     }, fail(v));
   }
   function pickRecord() {
@@ -5261,31 +5732,119 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
   }
 
   // ---- management ----
+  // The management tab opens with every chapter folded to its heading (user request 2026-12-11).
+  // Each chapter's panel is drawn as before (some load later) and sits inside the folded chapter.
+  function folded(key, p, badge) {
+    var h = p.querySelector("h2");
+    var title = h ? h.textContent : "";
+    return window.DOTSFold.section("pm-admin:" + key, [el("h2", { text: title })], [p], { cls: "panel pm-fold", badge: badge || "" });
+  }
   function renderAdmin(v) {
-    v.appendChild(statsPanel());
-    v.appendChild(waAdmin());
-    v.appendChild(gcalAdmin());
-    v.appendChild(pricesAdmin());
-    v.appendChild(daysAdmin());
-    v.appendChild(backupAdmin());
+    v.appendChild(el("div", { class: "row" }, [el("h2", { text: "ניהול" }), window.DOTSFold.toolbar(function () { return v; }, "pm-admin:")]));
+    v.appendChild(folded("stats", statsPanel()));
+    v.appendChild(folded("days", daysAdmin(), cfg.workdays.length + " ימים בשבוע"));
+    v.appendChild(folded("prices", pricesAdmin(), cfg.kinds.length + " סוגים"));
+    v.appendChild(folded("wa", waAdmin(), cfg.whatsapp.cloud_api ? "מחובר" : "ידני"));
+    v.appendChild(folded("gcal", gcalAdmin(), cfg.gcal.connected ? "מחובר" : "לא מחובר"));
+    v.appendChild(folded("backup", backupAdmin(), cfg.backup.latest ? "אחרון לפני " + Math.round(cfg.backup.age_hours) + " שעות" : "אין עדיין"));
   }
   function statsPanel() {
-    var p = panel("stats", "סטטיסטיקה של הקליניקה", [status("טוען…")]);
+    var p = panel("stats", "סטטיסטיקה", [status("טוען…")]);
+    var mode = "clinic";
+    var body = el("div", {});
+    var switcher = el("div", { class: "seg", role: "tablist" }, [["clinic", "כל הקליניקה"], ["patients", "לפי מטופל"]].map(function (x) {
+      return el("button", { type: "button", role: "tab", class: "mini" + (x[0] === mode ? " on" : ""), "aria-selected": String(x[0] === mode), text: x[1], onclick: function (e) {
+        mode = x[0];
+        Array.prototype.forEach.call(switcher.children, function (c) { c.classList.toggle("on", c === e.target); c.setAttribute("aria-selected", String(c === e.target)); });
+        draw();
+      } });
+    }));
+    function draw() {
+      body.textContent = "";
+      if (mode === "clinic") clinicStats(body); else patientStatsTable(body);
+    }
+    p.textContent = "";
+    p.appendChild(el("h2", { text: "סטטיסטיקה" }));
+    p.appendChild(switcher);
+    p.appendChild(body);
+    draw();
+    return p;
+  }
+  function clinicStats(box) {
+    box.appendChild(status("טוען…"));
     call("GET", "/pm/stats").then(function (s) {
-      p.textContent = "";
-      p.appendChild(el("h2", { text: "סטטיסטיקה של הקליניקה" }));
+      box.textContent = "";
       var max = Math.max.apply(null, s.months.map(function (m) { return m.visits + m.no_show; }).concat([1]));
-      p.appendChild(el("div", { class: "ep" }, [
+      box.appendChild(el("div", { class: "ep" }, [
         el("span", { text: "ביקורים ב־12 חודשים: " + s.months.reduce(function (a, m) { return a + m.visits; }, 0) }),
         el("span", { text: "אי הגעה: " + (s.no_show_rate === null ? "—" : Math.round(s.no_show_rate * 100) + "%") }),
         el("span", { text: "סדרות: " + s.series.total + " (הושלמו " + s.series.completed + ")" }),
         el("span", { text: "MYMOP: " + s.mymop.patients + " מטופלים" + (s.mymop.mean_change_s1 !== null ? ", שיפור ממוצע בבעיה 1: " + s.mymop.mean_change_s1 : "") })]));
-      p.appendChild(el("div", { class: "pm-bars" }, s.months.map(function (m) {
+      box.appendChild(el("div", { class: "pm-bars" }, s.months.map(function (m) {
         return el("div", { class: "pm-bar" }, [el("span", { class: "pm-month", text: m.month.slice(5) + "/" + m.month.slice(2, 4) }),
           el("span", { class: "pm-track" }, [el("i", { style: "width:" + (100 * m.visits / max) + "%" }), el("i", { class: "ns", style: "width:" + (100 * m.no_show / max) + "%" })]),
           el("span", { class: "hint", text: m.visits + " ביקורים" + (m.no_show ? " · " + m.no_show + " לא הגיעו" : "") + (m.new_records ? " · " + m.new_records + " חדשים" : "") + (m.revenue ? " · " + money(m.revenue) : "") })]);
       })));
-      p.appendChild(el("p", { class: "hint", text: "ספירות בלבד, בלי שמות ובלי טקסט חופשי." }));
+      box.appendChild(el("p", { class: "hint", text: "ספירות בלבד, בלי שמות ובלי טקסט חופשי." }));
+    }, fail(box));
+  }
+  function pct(x) { return x === null || x === undefined ? "—" : Math.round(x * 100) + "%"; }
+  function dmy(d) { return d ? d.slice(8, 10) + "." + d.slice(5, 7) + "." + d.slice(2, 4) : "—"; }
+  function seriesText(list) { return list.length ? list.map(function (x) { return x.done + "/" + x.length; }).join(", ") : "—"; }
+  function mymopText(m) { return m.change_s1 === null ? (m.n ? m.n + " מדידות" : "—") : (m.change_s1 > 0 ? "שיפור " + m.change_s1 : m.change_s1 < 0 ? "החמרה " + (-m.change_s1) : "ללא שינוי") + " (מ-" + m.first.s1 + " ל-" + m.last.s1 + ")"; }
+  // Every patient in one table, sortable; a row opens that patient's card.
+  function patientStatsTable(box) {
+    box.appendChild(status("טוען…"));
+    call("GET", "/pm/stats/patients").then(function (r) {
+      box.textContent = "";
+      var rows = r.patients.map(function (x) { x.name = recName(x.record_id); return x; });
+      var cols = [["name", "מטופל"], ["visits", "ביקורים"], ["no_show", "לא הגיע"], ["attendance", "הגעה"], ["last_visit", "ביקור אחרון"], ["next_visit", "הבא"],
+                  ["series", "סדרות"], ["mymop", "MYMOP בעיה 1"], ["balance", "יתרה"]];
+      var sortBy = "last_visit", dir = -1;
+      var q = input("search", { placeholder: "חיפוש לפי שם או מספר תיק", "aria-label": "חיפוש" });
+      var table = el("table", { class: "herbs pm-stats-table" });
+      function key(x, k) {
+        if (k === "series") return x.series.reduce(function (a, s) { return a + s.done; }, 0);
+        if (k === "mymop") return x.mymop.change_s1 === null ? -99 : x.mymop.change_s1;
+        if (k === "balance") return x.account.balance;
+        var v = x[k]; return v === null || v === undefined ? "" : v;
+      }
+      function draw() {
+        table.textContent = "";
+        table.appendChild(el("thead", {}, [el("tr", {}, cols.map(function (c) {
+          return el("th", {}, [el("button", { type: "button", class: "linkbtn", text: c[1] + (sortBy === c[0] ? (dir > 0 ? " ▲" : " ▼") : ""), onclick: function () {
+            if (sortBy === c[0]) dir = -dir; else { sortBy = c[0]; dir = c[0] === "name" ? 1 : -1; } draw(); } })]);
+        }))]));
+        var t = q.value.trim();
+        var list = rows.filter(function (x) { return !t || (x.name + " " + x.record_id).indexOf(t) !== -1; }).sort(function (a, b) {
+          var A = key(a, sortBy), B = key(b, sortBy); return (A > B ? 1 : A < B ? -1 : 0) * dir; });
+        table.appendChild(el("tbody", {}, list.map(function (x) {
+          return el("tr", {}, [
+            el("td", {}, [el("button", { type: "button", class: "linkbtn", text: x.name, onclick: function () { show("card", x.record_id); } })]),
+            el("td", { text: String(x.visits) }), el("td", { text: String(x.no_show) }), el("td", { text: pct(x.attendance) }),
+            el("td", { text: dmy(x.last_visit) }), el("td", { text: x.next_visit ? local(x.next_visit) : "—" }),
+            el("td", { text: seriesText(x.series) }), el("td", { text: mymopText(x.mymop) }),
+            el("td", { class: x.account.balance > 0 ? "pm-due" : "", text: money(x.account.balance) })]);
+        })));
+      }
+      q.addEventListener("input", draw);
+      draw();
+      box.appendChild(q);
+      box.appendChild(el("div", { class: "scroll" }, [table]));
+      box.appendChild(el("p", { class: "hint", text: "שיפור ב-MYMOP = הציון הראשון פחות האחרון בבעיה 1 (0 טוב ביותר, 6 גרוע ביותר). יתרה חיובית = חוב." }));
+    }, fail(box));
+  }
+  // One patient's numbers, at the top of the patient card.
+  function patientStatsPanel(c) {
+    var p = panel("pstats", "מספרים", [status("טוען…")]);
+    call("GET", "/pm/records/" + c.record_id + "/stats").then(function (x) {
+      p.textContent = "";
+      p.appendChild(el("h2", { text: "מספרים" }));
+      var tiles = [["ביקורים שהתקיימו", String(x.visits)], ["לא הגיע/ה", String(x.no_show)], ["בוטלו", String(x.cancelled)], ["אחוז הגעה", pct(x.attendance)],
+        ["ביקור ראשון", dmy(x.first_visit)], ["ביקור אחרון", dmy(x.last_visit)], ["הביקור הבא", x.next_visit ? local(x.next_visit) : "—"],
+        ["סדרות (התקיימו/מתוכננים)", seriesText(x.series)], ["MYMOP בעיה 1", mymopText(x.mymop)], ["הערות ביקור", String(x.notes)],
+        ["שולם", money(x.account.paid)], ["יתרה", money(x.account.balance)]];
+      p.appendChild(el("div", { class: "pm-tiles" }, tiles.map(function (t) { return el("div", { class: "pm-tile" }, [el("span", { class: "hint", text: t[0] }), el("b", { text: t[1] })]); })));
     }, fail(p));
     return p;
   }
@@ -5396,18 +5955,141 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       } })]);
     })), el("p", { class: "hint", text: "המחיר נקבע לתור ברגע הקביעה. תור בתוך חבילה לא מחויב בנפרד." }), box]);
   }
+  // ---- working days, holidays and hours of availability (user request 2026-12-11) ----
+  // A weekly pattern of hours, and a full month calendar with the holidays and named days, where any
+  // single date can be closed or given its own hours. A date set apart wins over the weekly pattern and
+  // over a holiday. Series and reminders follow these hours.
+  var MONTHS_HE = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+  var calMonth = null;
+  function rangesEditor(initial) {
+    var box = el("span", { class: "ranges" });
+    function row(r) {
+      var a = input("time", { value: r ? r[0] : "09:00", "aria-label": "משעה" }), b = input("time", { value: r ? r[1] : "13:00", "aria-label": "עד שעה" });
+      var line = el("span", { class: "range" }, [a, "–", b, el("button", { type: "button", class: "mini ghost", "aria-label": "הסרת הטווח", text: "×", onclick: function () { line.remove(); } })]);
+      line._get = function () { return [a.value, b.value]; };
+      return line;
+    }
+    (initial || []).forEach(function (r) { box.appendChild(row(r)); });
+    var add = el("button", { type: "button", class: "mini", text: "+ טווח שעות", onclick: function () {
+      var last = box.querySelectorAll(".range");
+      if (last.length >= 4) return;
+      var prev = last.length ? last[last.length - 1]._get() : null;
+      box.insertBefore(row(prev ? [prev[1] < "15:00" ? "15:00" : prev[1], "19:00"] : ["09:00", "19:00"]), add);
+    } });
+    box.appendChild(add);
+    return { node: box, get: function () { return Array.prototype.map.call(box.querySelectorAll(".range"), function (l) { return l._get(); }).filter(function (r) { return r[0] && r[1]; }); } };
+  }
+  function hoursText(h) { return h.map(function (r) { return r[0] + " עד " + r[1]; }).join(", "); }   // words, not a dash: a dash between times reads backwards in RTL
   function daysAdmin() {
-    var box = el("div", {});
-    var checks = [6, 0, 1, 2, 3, 4, 5].map(function (d) { var c = el("input", { type: "checkbox", checked: cfg.workdays.indexOf(d) !== -1 ? "checked" : null }); c.dataset.d = d; return el("label", { class: "opt" }, [c, DAYS_HE[d]]); });
-    var day = input("date", {}), label = input("text", { placeholder: "סיבה (חופשה, כנס)", "aria-label": "סיבה" });
-    var off = Object.keys(cfg.days_off).sort().filter(function (d) { return d >= iso(new Date()); }).slice(0, 30);
-    return panel("days", "ימי עבודה וחופשות", [el("div", { class: "checks" }, checks),
-      el("button", { class: "mini", type: "button", text: "שמירת ימי העבודה", onclick: function () {
-        call("PUT", "/pm/workdays", { days: checks.map(function (l) { var c = l.querySelector("input"); return c.checked ? +c.dataset.d : null; }).filter(function (x) { return x !== null; }) }).then(function () { box.textContent = "נשמר."; }, fail(box));
-      } }),
-      el("p", { class: "hint", text: "החגים מחושבים מקומית מלוח השנה העברי (ראש השנה, יום כיפור, סוכות, שמיני עצרת, פסח, שביעי של פסח, שבועות, יום העצמאות)." }),
-      el("div", { class: "row" }, [day, label, el("button", { class: "mini", type: "button", text: "הוספת יום חופש", onclick: function () { call("PUT", "/pm/days-off", { day: day.value, label: label.value || "חופש" }).then(function () { load("admin"); }, fail(box)); } })]),
-      el("p", { class: "hint", text: "הקרובים: " + off.map(function (d) { return d.slice(8) + "." + d.slice(5, 7) + " " + cfg.days_off[d]; }).join(" · ") }), box]);
+    var box = el("div", { class: "pm-avail" });
+    var p = panel("days", "ימי עבודה, חגים ושעות פעילות", [box]);
+    drawAvail(box);
+    return p;
+  }
+  function drawAvail(box) {
+    box.textContent = "";
+    box.appendChild(status("טוען…"));
+    if (!calMonth) calMonth = iso(new Date()).slice(0, 7);
+    call("GET", "/pm/availability?month=" + calMonth).then(function (m) {
+      box.textContent = "";
+      box.appendChild(weekEditor(m.week_hours, box));
+      box.appendChild(monthGrid(m, box));
+      box.appendChild(vacationForm(box));
+    }, fail(box));
+  }
+  function weekEditor(week, box) {
+    var msg = el("span", { class: "hint", role: "status" });
+    var eds = {};
+    var rows = [6, 0, 1, 2, 3, 4, 5].map(function (d) {
+      var on = el("input", { type: "checkbox", checked: (week[String(d)] || []).length ? "checked" : null });
+      eds[d] = { on: on, r: rangesEditor((week[String(d)] || []).length ? week[String(d)] : [["09:00", "19:00"]]) };
+      function sync() { eds[d].r.node.hidden = !on.checked; }
+      on.addEventListener("change", sync); sync();
+      return el("div", { class: "pm-weekrow" }, [el("label", { class: "opt" }, [on, "יום " + DAYS_HE[d]]), eds[d].r.node]);
+    });
+    return el("details", { class: "pm-new", open: null }, [el("summary", { text: "השבוע הרגיל: " + [6, 0, 1, 2, 3, 4, 5].filter(function (d) { return (week[String(d)] || []).length; }).map(function (d) { return DAYS_HE[d] + " " + hoursText(week[String(d)]); }).join(" · ") }),
+      el("div", { class: "pm-week-hours" }, rows),
+      el("div", { class: "row" }, [el("button", { class: "btn", type: "button", text: "שמירת השבוע הרגיל", onclick: function () {
+        var out = {};
+        Object.keys(eds).forEach(function (d) { if (eds[d].on.checked) out[d] = eds[d].r.get(); });
+        if (!Object.keys(out).length) { msg.textContent = "צריך לפחות יום עבודה אחד."; return; }
+        call("PUT", "/pm/week-hours", { hours: out }).then(function () { cfg.workdays = Object.keys(out).map(Number); drawAvail(box); }, function (e) { msg.textContent = "לא נשמר: " + e.message; });
+      } }), msg])]);
+  }
+  function monthGrid(m, box) {
+    var y = +m.month.slice(0, 4), mo = +m.month.slice(5, 7);
+    function shift(n) { var d = new Date(y, mo - 1 + n, 1); calMonth = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); drawAvail(box); }
+    var editor = el("div", { class: "pm-dayedit" });
+    var lead = new Date(y, mo - 1, 1).getDay();
+    var cells = [];
+    for (var i = 0; i < lead; i++) cells.push(el("div", { class: "pm-cell blank", "aria-hidden": "true" }));
+    var today = iso(new Date());
+    m.days.forEach(function (d) {
+      var cls = "pm-cell" + (d.open ? "" : " closed") + (d.source === "holiday" ? " holiday" : "") + (d.source === "date" ? " custom" : "") + (d.day === today ? " today" : "");
+      var cell = el("button", { type: "button", class: cls, "aria-label": d.day, onclick: function () {
+        Array.prototype.forEach.call(box.querySelectorAll(".pm-cell.sel"), function (x) { x.classList.remove("sel"); });
+        cell.classList.add("sel");
+        dayEditor(d, editor, box);
+      } }, [
+        el("span", { class: "pm-dnum", text: String(+d.day.slice(8)) }),
+        d.holiday ? el("span", { class: "pm-hol", text: d.holiday }) : d.observance ? el("span", { class: "pm-obs", text: d.observance }) : null,
+        d.label && d.label !== d.holiday ? el("span", { class: "pm-lbl", text: d.label }) : null,
+        el("span", { class: "pm-hrs", text: d.open ? hoursText(d.hours) : "סגור" }),
+        d.appointments ? el("span", { class: "badge" + (d.open ? "" : " amber"), text: d.appointments + " תורים" }) : null]);
+      cells.push(cell);
+    });
+    return el("div", { class: "pm-month" }, [
+      el("div", { class: "row" }, [
+        el("button", { class: "mini", type: "button", text: "→ החודש הקודם", onclick: function () { shift(-1); } }),
+        el("h3", { class: "pm-mtitle", text: MONTHS_HE[mo - 1] + " " + y }),
+        el("button", { class: "mini", type: "button", text: "החודש הבא ←", onclick: function () { shift(1); } }),
+        el("button", { class: "mini ghost", type: "button", text: "החודש", onclick: function () { calMonth = iso(new Date()).slice(0, 7); drawAvail(box); } })]),
+      el("div", { class: "pm-grid" }, DAYS_SUN.map(function (n) { return el("div", { class: "pm-wd", text: n }); }).concat(cells)),
+      el("div", { class: "bm-legend" }, [el("span", {}, [el("i", { class: "lg open" }), "פתוח"]), el("span", {}, [el("i", { class: "lg closed" }), "סגור"]),
+        el("span", {}, [el("i", { class: "lg holiday" }), "חג"]), el("span", {}, [el("i", { class: "lg custom" }), "נקבע לתאריך הזה"])]),
+      el("p", { class: "hint", text: "לחיצה על תאריך פותחת אותו לעריכה: סגירה, שעות מיוחדות או חזרה לשבוע הרגיל. חגים נסגרים אוטומטית (ראש השנה, יום כיפור, סוכות, שמיני עצרת, פסח, שביעי של פסח, שבועות, יום העצמאות); ימים כמו ערבי חג, חול המועד וחנוכה מסומנים בלוח ונשארים פתוחים אלא אם תסגרו אותם." }),
+      editor]);
+  }
+  function dayEditor(d, editor, box) {
+    editor.textContent = "";
+    var dt = new Date(d.day + "T00:00");
+    var mode = d.source === "date" ? (d.open ? "hours" : "closed") : "week";
+    var msg = el("span", { class: "hint", role: "status" });
+    var label = input("text", { value: d.source === "date" ? d.label : "", placeholder: "סיבה או הערה (חופשה, כנס, יום קצר)", "aria-label": "סיבה" });
+    var r = rangesEditor(d.open && d.hours.length ? d.hours : [["09:00", "13:00"]]);
+    function radio(v, text) {
+      var i = el("input", { type: "radio", name: "pm-daymode", value: v, checked: mode === v ? "checked" : null, onchange: function () { mode = v; r.node.hidden = v !== "hours"; } });
+      return el("label", { class: "opt" }, [i, text]);
+    }
+    r.node.hidden = mode !== "hours";
+    var base = d.holiday ? "חג: " + d.holiday + " (סגור)" : "לפי השבוע הרגיל";
+    editor.appendChild(el("div", { class: "panel pm-dayform" }, [
+      el("h3", { text: DAYS_SUN[dt.getDay()] + " " + dt.toLocaleDateString("he-IL") + (d.observance ? " · " + d.observance : "") + (d.holiday ? " · " + d.holiday : "") }),
+      d.appointments ? el("p", { class: "flag amber", text: "יש " + d.appointments + " תורים בתאריך הזה. סגירה לא מבטלת אותם; כדאי לבדוק אותם ביומן." }) : null,
+      el("div", { class: "checks" }, [radio("week", base), radio("closed", "סגור"), radio("hours", "שעות מיוחדות")]),
+      r.node, field("הערה", label),
+      el("div", { class: "row" }, [el("button", { class: "btn", type: "button", text: "שמירה", onclick: function () {
+        var body = mode === "week" ? { day: d.day, reset: true } : { day: d.day, hours: mode === "closed" ? [] : r.get(), label: label.value.trim() };
+        if (mode === "hours" && !body.hours.length) { msg.textContent = "צריך טווח שעות אחד לפחות."; return; }
+        call("PUT", "/pm/day-hours", body).then(function () { drawAvail(box); }, function (e) { msg.textContent = "לא נשמר: " + e.message; });
+      } }), el("button", { class: "btn ghost", type: "button", text: "סגירה", onclick: function () { editor.textContent = ""; } }), msg])]));
+    editor.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  // A vacation: every date from-to closed with one note.
+  function vacationForm(box) {
+    var from = input("date", { "aria-label": "מתאריך" }), to = input("date", { "aria-label": "עד תאריך" });
+    var label = input("text", { placeholder: "חופשה", "aria-label": "סיבה" });
+    var msg = el("span", { class: "hint", role: "status" });
+    return el("details", { class: "pm-new" }, [el("summary", { text: "חופשה של כמה ימים" }),
+      el("div", { class: "row" }, [field("מתאריך", from), field("עד תאריך", to), field("סיבה", label),
+        el("button", { class: "btn", type: "button", text: "סגירת הימים", onclick: function () {
+          if (!from.value || !to.value || to.value < from.value) { msg.textContent = "צריך תאריך התחלה וסיום."; return; }
+          var days = [], d = new Date(from.value + "T00:00"), end = new Date(to.value + "T00:00");
+          for (; d <= end && days.length < 62; d = addDays(d, 1)) days.push(iso(d));
+          msg.textContent = "סוגר " + days.length + " ימים…";
+          days.reduce(function (pr, day) { return pr.then(function () { return call("PUT", "/pm/day-hours", { day: day, hours: [], label: label.value.trim() || "חופשה" }); }); }, Promise.resolve())
+            .then(function () { calMonth = from.value.slice(0, 7); drawAvail(box); }, function (e) { msg.textContent = "לא נשמר: " + e.message; });
+        } }), msg])]);
   }
   function backupAdmin() {
     var b = cfg.backup, box = el("div", {});
@@ -5468,7 +6150,23 @@ window.TCM_PATHS3D = {"BL":[[[-0.00198,0.00147,0.00915],[-0.00235,0.00224,0.0099
       ".pm-view .panel>h2:first-child,.pm-view .panel>.row:first-child>h2{font-weight:300;font-size:clamp(1.3rem,2vw,1.6rem);letter-spacing:-.01em;margin:0}",
       ".pm-view .panel>h2:first-child::before,.pm-view .panel>.row:first-child>h2::before{content:'';display:inline-block;width:9px;height:9px;margin-inline-end:10px;vertical-align:.12em;border-radius:50%;border:1.5px solid var(--jade);box-shadow:0 0 0 3px color-mix(in srgb,var(--jade) 14%,transparent),0 0 10px color-mix(in srgb,var(--jade) 45%,transparent)}",
       ".pm-view .panel h3{font-weight:400;font-size:1.02rem;color:var(--muted);letter-spacing:.01em}",
-      ".reclink{direction:ltr;unicode-bidi:isolate;font-family:var(--font-mono);font-size:.8rem;word-break:break-all}"
+      ".reclink{direction:ltr;unicode-bidi:isolate;font-family:var(--font-mono);font-size:.8rem;word-break:break-all}",
+      // folded chapters of the management tab: the inner panel loses its own frame and heading
+      ".pm-fold>.fold-body>.panel{background:none;border:0;padding:0;box-shadow:none;backdrop-filter:none}.pm-fold>.fold-body>.panel>h2:first-child{display:none}",
+      ".pm-fold>summary h2{font-weight:300;font-size:clamp(1.15rem,1.8vw,1.4rem);margin:0}",
+      ".seg{display:flex;gap:6px}.seg .on{background:var(--jade);color:var(--jade-ink)}",
+      ".pm-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.pm-tile{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--edge);border-radius:14px;background:var(--glass)}.pm-tile b{font-weight:500;font-size:1.05rem}",
+      ".pm-stats-table th .linkbtn{font-weight:500}.pm-stats-table td{white-space:nowrap}",
+      ".pm-avail{display:grid;gap:14px}.pm-weekrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--edge)}.pm-weekrow>.opt{min-width:7em}",
+      ".ranges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.range{display:inline-flex;gap:4px;align-items:center}.range input{width:7.5em}",
+      ".pm-month{display:grid;gap:10px}.pm-mtitle{margin:0 8px;color:var(--ink)!important}",
+      ".pm-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.pm-wd{font-size:.82rem;color:var(--muted);text-align:center}",
+      ".pm-cell{display:grid;align-content:start;gap:2px;min-height:86px;padding:6px 8px;text-align:start;border-radius:12px;border:1px solid var(--edge);background:var(--glass);color:var(--ink);font:inherit;font-size:.78rem;cursor:pointer}",
+      ".pm-cell.blank{background:none;border:0;cursor:default}.pm-cell.closed{background:color-mix(in srgb,var(--amber-soft) 55%,var(--glass))}.pm-cell.holiday{background:var(--cinnabar-soft)}",
+      ".pm-cell.custom{border:1.5px solid var(--jade)}.pm-cell.today{box-shadow:0 0 0 3px color-mix(in srgb,var(--jade) 35%,transparent)}.pm-cell.sel{outline:2px solid var(--jade);outline-offset:1px}",
+      ".pm-dnum{font-size:1rem;font-weight:500}.pm-hol{color:var(--cinnabar);font-weight:500}.pm-obs{color:var(--amber)}.pm-lbl{color:var(--jade)}.pm-hrs{color:var(--muted);font-variant-numeric:tabular-nums}",
+      ".lg{display:inline-block;width:12px;height:12px;border-radius:4px;margin-inline-end:5px;vertical-align:-1px;border:1px solid var(--edge)}.lg.open{background:var(--glass)}.lg.closed{background:var(--amber-soft)}.lg.holiday{background:var(--cinnabar-soft)}.lg.custom{border:1.5px solid var(--jade)}",
+      "@media(max-width:640px){.pm-cell{min-height:64px;padding:4px;font-size:.7rem}.pm-hrs{display:none}}"
     ].join("");
     document.head.appendChild(css);
     var m = /^#pm-(today|cal|admin)$/.exec(location.hash || "");
@@ -6598,16 +7296,24 @@ endBtn.addEventListener("click", () => { if (conversation) conversation.endSessi
     return words.length > 3 ? words.slice(0, 3).join(" ") : text;
   }
   // The sections: the summary's own blocks that carry a heading, then the blocks of the treatment plan.
+  // A folded chapter (fold.js) is named by the heading in its summary, without the count badge.
+  function foldTitle(d) {
+    var h = d.querySelector(":scope > summary h2, :scope > summary h3");
+    return h ? h.textContent : "";
+  }
   function sections() {
     var out = [];
     Array.prototype.forEach.call(clin.children, function (c) {
-      if (c.classList.contains("dx") || c.tagName === "DETAILS") return;
+      if (c.classList.contains("dx")) return;
+      if (c.tagName === "DETAILS") {
+        if (c.classList.contains("fold") && c.dataset.fold !== "clin:json" && foldTitle(c)) out.push({ node: c, text: short(foldTitle(c)) });
+        else if (c.id === "pt-details") out.push({ node: c, text: "פרטי המטופל" });
+        return;
+      }
       if (c.id === "tx") {
         out.push({ node: c, text: "תכנית טיפול" });
-        Array.prototype.forEach.call(c.querySelectorAll(".panel > h3:first-child, .panel > .txhead h3, details > summary"), function (h) {
-          var host = h.closest(".panel, details");
-          if (host && host.parentNode && host.closest("#tx") === c && !host.parentNode.closest("details") && h.textContent.trim())
-            out.push({ node: host, text: short(h.textContent) });
+        Array.prototype.forEach.call(c.querySelectorAll("#tx-body > details.fold"), function (d) {
+          if (foldTitle(d)) out.push({ node: d, text: short(foldTitle(d)) });
         });
         return;
       }
@@ -6616,7 +7322,7 @@ endBtn.addEventListener("click", () => { if (conversation) conversation.endSessi
       else if (h && h.textContent.trim()) out.push({ node: c, text: short(h.textContent) });
     });
     var seen = {};
-    return out.filter(function (s) { if (seen[s.text]) return false; seen[s.text] = 1; return true; }).slice(0, 14);
+    return out.filter(function (s) { if (seen[s.text]) return false; seen[s.text] = 1; return true; }).slice(0, 16);
   }
   var links = [], ticking = false;
   // The pill of the last section whose top has reached the rail (a jump lands its section at 140px).
@@ -6649,6 +7355,7 @@ endBtn.addEventListener("click", () => { if (conversation) conversation.endSessi
         e.preventDefault();
         // A section inside a closed block opens it first, so the jump lands on something visible.
         for (var d = s.node.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+        if (s.node.tagName === "DETAILS") s.node.open = true;
         s.node.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
       });
       rail.appendChild(a);

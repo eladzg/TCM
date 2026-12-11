@@ -44,8 +44,37 @@
     { name: "אורי מזרחי (דוגמה)", phone: "050-0000006", case: null, age: null, sex: null, status: "awaiting_patient", since: 1 }
   ];
 
-  function workday(d, db) { return CFG_workdays(db).indexOf(pyDay(d)) !== -1 && !daysOff(db)[iso(d)]; }
-  function CFG_workdays(db) { return db.workdays; }
+  // Holidays (closed) and other named days (open unless set) for 2026-2028, from server/hebcal.py.
+  var HOLIDAYS = {"2026-04-02": "פסח", "2026-04-08": "שביעי של פסח", "2026-04-22": "יום העצמאות", "2026-05-22": "שבועות", "2026-09-12": "ראש השנה", "2026-09-13": "ראש השנה", "2026-09-21": "יום כיפור", "2026-09-26": "סוכות", "2026-10-03": "שמיני עצרת", "2027-04-22": "פסח", "2027-04-28": "שביעי של פסח", "2027-05-12": "יום העצמאות", "2027-06-11": "שבועות", "2027-10-02": "ראש השנה", "2027-10-03": "ראש השנה", "2027-10-11": "יום כיפור", "2027-10-16": "סוכות", "2027-10-23": "שמיני עצרת", "2028-04-11": "פסח", "2028-04-17": "שביעי של פסח", "2028-05-02": "יום העצמאות", "2028-05-31": "שבועות", "2028-09-21": "ראש השנה", "2028-09-22": "ראש השנה", "2028-09-30": "יום כיפור", "2028-10-05": "סוכות", "2028-10-12": "שמיני עצרת"};
+  var OBSERVANCES = {"2026-02-02": "ט״ו בשבט", "2026-03-03": "פורים", "2026-04-01": "ערב פסח", "2026-04-03": "חול המועד פסח", "2026-04-04": "חול המועד פסח", "2026-04-05": "חול המועד פסח", "2026-04-06": "חול המועד פסח", "2026-04-07": "חול המועד פסח", "2026-04-14": "יום השואה", "2026-04-21": "יום הזיכרון", "2026-05-05": "ל״ג בעומר", "2026-05-21": "ערב שבועות", "2026-07-23": "תשעה באב", "2026-09-11": "ערב ראש השנה", "2026-09-20": "ערב יום כיפור", "2026-09-25": "ערב סוכות", "2026-09-27": "חול המועד סוכות", "2026-09-28": "חול המועד סוכות", "2026-09-29": "חול המועד סוכות", "2026-09-30": "חול המועד סוכות", "2026-10-01": "חול המועד סוכות", "2026-10-02": "הושענא רבה", "2026-12-05": "חנוכה", "2026-12-06": "חנוכה", "2026-12-07": "חנוכה", "2026-12-08": "חנוכה", "2026-12-09": "חנוכה", "2026-12-10": "חנוכה", "2026-12-11": "חנוכה", "2026-12-12": "חנוכה", "2027-01-23": "ט״ו בשבט", "2027-03-23": "פורים", "2027-04-21": "ערב פסח", "2027-04-23": "חול המועד פסח", "2027-04-24": "חול המועד פסח", "2027-04-25": "חול המועד פסח", "2027-04-26": "חול המועד פסח", "2027-04-27": "חול המועד פסח", "2027-05-04": "יום השואה", "2027-05-11": "יום הזיכרון", "2027-05-25": "ל״ג בעומר", "2027-06-10": "ערב שבועות", "2027-08-12": "תשעה באב", "2027-10-01": "ערב ראש השנה", "2027-10-10": "ערב יום כיפור", "2027-10-15": "ערב סוכות", "2027-10-17": "חול המועד סוכות", "2027-10-18": "חול המועד סוכות", "2027-10-19": "חול המועד סוכות", "2027-10-20": "חול המועד סוכות", "2027-10-21": "חול המועד סוכות", "2027-10-22": "הושענא רבה", "2027-12-25": "חנוכה", "2027-12-26": "חנוכה", "2027-12-27": "חנוכה", "2027-12-28": "חנוכה", "2027-12-29": "חנוכה", "2027-12-30": "חנוכה", "2027-12-31": "חנוכה", "2028-01-01": "חנוכה", "2028-02-12": "ט״ו בשבט", "2028-03-12": "פורים", "2028-04-10": "ערב פסח", "2028-04-12": "חול המועד פסח", "2028-04-13": "חול המועד פסח", "2028-04-14": "חול המועד פסח", "2028-04-15": "חול המועד פסח", "2028-04-16": "חול המועד פסח", "2028-04-24": "יום השואה", "2028-05-01": "יום הזיכרון", "2028-05-14": "ל״ג בעומר", "2028-05-30": "ערב שבועות", "2028-08-01": "תשעה באב", "2028-09-20": "ערב ראש השנה", "2028-09-29": "ערב יום כיפור", "2028-10-04": "ערב סוכות", "2028-10-06": "חול המועד סוכות", "2028-10-07": "חול המועד סוכות", "2028-10-08": "חול המועד סוכות", "2028-10-09": "חול המועד סוכות", "2028-10-10": "חול המועד סוכות", "2028-10-11": "הושענא רבה", "2028-12-13": "חנוכה", "2028-12-14": "חנוכה", "2028-12-15": "חנוכה", "2028-12-16": "חנוכה", "2028-12-17": "חנוכה", "2028-12-18": "חנוכה", "2028-12-19": "חנוכה", "2028-12-20": "חנוכה"};
+  // Hours of availability, as server/practice.py: a weekly pattern by Python weekday, and single
+  // dates set apart (hours [] = closed); a date set apart wins over the pattern and over a holiday.
+  function weekHours(db) {
+    if (db.week_hours) return db.week_hours;
+    var w = {}; db.workdays.forEach(function (d) { w[String(d)] = [["09:00", "19:00"]]; }); return w;
+  }
+  function availability(db, d) {
+    var key = iso(d), off = daysOff(db), hol = off[key] || null, dh = (db.day_hours || {})[key];
+    if (dh) return { day: key, open: dh.hours.length > 0, hours: dh.hours, source: "date", label: dh.label || "", holiday: hol };
+    if (hol) return { day: key, open: false, hours: [], source: HOLIDAYS[key] ? "holiday" : "day_off", label: hol, holiday: hol };
+    var h = weekHours(db)[String(pyDay(d))] || [];
+    return { day: key, open: h.length > 0, hours: h, source: "week", label: "", holiday: null };
+  }
+  function workday(d, db, hm) {
+    var a = availability(db, d);
+    return a.open && (!hm || a.hours.some(function (r) { return r[0] <= hm && hm < r[1]; }));
+  }
+  function ranges(v) {
+    if (!Array.isArray(v) || v.length > 4) throw E(422, "hours must be a list of up to 4 [start, end] pairs");
+    var out = v.map(function (r) {
+      var a = String(r[0]), b = String(r[1]);
+      if (!/^\d\d:\d\d$/.test(a) || !/^\d\d:\d\d$/.test(b)) throw E(422, "hours must be HH:MM");
+      if (a >= b) throw E(422, "a range must end after it starts");
+      return [a, b];
+    }).sort();
+    for (var i = 1; i < out.length; i++) if (out[i][0] < out[i - 1][1]) throw E(422, "ranges overlap");
+    return out;
+  }
   function daysOff(db) { return Object.assign({}, CFG.days_off, db.days_off); }
 
   function seed() {
@@ -151,12 +180,16 @@
     var step = perWeek === 2 ? [3, 4] : [7];
     for (var i = 0; i < length; i++) {
       var want = new Date(d), x = new Date(d), why = null;
-      for (var g = 0; g < 14 && !workday(x, db); g++) { why = why || daysOff(db)[iso(x)] || "לא יום עבודה"; x = addDays(x, 1); }
+      for (var g = 0; g < 60 && !workday(x, db, time); g++) {
+        if (!why) { var av = availability(db, x); why = av.label || av.holiday || (av.open ? "מחוץ לשעות הפעילות" : "לא יום עבודה"); }
+        x = addDays(x, 1);
+      }
       if (iso(x) !== iso(want)) moved.push({ from: iso(want), why: why, to: iso(x) });
       out.push(stamp(at(x, +hm[0], +hm[1])));
       d = addDays(d, step[i % step.length]);
     }
-    var fu = nextWork(db, addDays(parse(out[out.length - 1]), 14));
+    var fu = addDays(parse(out[out.length - 1]), 14);
+    for (var k = 0; k < 60 && !workday(fu, db, time); k++) fu = addDays(fu, 1);
     return { sessions: out, followup: stamp(at(fu, +hm[0], +hm[1])), moved: moved };
   }
   function makeSeries(db, recordId, start, time, length, perWeek, firstKind, packageId, planVersion) {
@@ -189,6 +222,30 @@
   }
   function sortAppts(list) { return list.slice().sort(function (a, b) { return a.ts - b.ts; }); }
   function activeCodes(r) { return db.alerts.filter(function (a) { return a.record_id === r && a.active; }).map(function (a) { return a.code; }); }
+  // Statistics of one patient, as server/practice.py patient_stats (counts and scores, no free text).
+  function patientStats(id) {
+    var today = iso(new Date());
+    var appts = sortAppts(db.appts.filter(function (a) { return a.record_id === id; }));
+    var done = appts.filter(function (a) { return a.status === "done"; });
+    var missed = appts.filter(function (a) { return a.status === "no_show"; }).length;
+    var up = appts.filter(function (a) { return a.start.slice(0, 10) >= today && ["booked", "confirmed", "change_requested"].indexOf(a.status) !== -1; });
+    var outs = db.outcomes.filter(function (o) { return o.record_id === id; }).sort(function (a, b) { return a.at - b.at; })
+      .map(function (o) { return { at: o.at, s1: o.s1, s2: o.s2, activity: o.activity, wellbeing: o.wellbeing }; });
+    var acc = account(id);
+    return {
+      record_id: id, visits: done.length, no_show: missed, cancelled: appts.filter(function (a) { return a.status === "cancelled"; }).length,
+      attendance: done.length + missed ? Math.round(1000 * done.length / (done.length + missed)) / 1000 : null,
+      first_visit: done.length ? done[0].start.slice(0, 10) : null, last_visit: done.length ? done[done.length - 1].start.slice(0, 10) : null,
+      next_visit: up.length ? up[0].start : null, upcoming: up.length,
+      series: db.series.filter(function (x) { return x.record_id === id; }).map(function (x) {
+        return { length: x.length, done: db.appts.filter(function (a) { return a.series_id === x.id && a.series_no > 0 && a.status === "done"; }).length };
+      }),
+      mymop: { n: outs.length, first: outs[0] || null, last: outs.length > 1 ? outs[outs.length - 1] : null,
+               change_s1: outs.length > 1 && outs[0].s1 !== null && outs[outs.length - 1].s1 !== null ? outs[0].s1 - outs[outs.length - 1].s1 : null },
+      notes: db.notes.filter(function (n) { return n.record_id === id; }).map(function (n) { return n.id; }).filter(function (x, i, l) { return l.indexOf(x) === i; }).length,
+      account: { charged: acc.charged, paid: acc.paid, balance: acc.balance }
+    };
+  }
   function account(r) {
     var visits = db.appts.filter(function (a) { return a.record_id === r && a.status === "done"; });
     var pk = db.packages.filter(function (p) { return p.record_id === r; }).map(function (p) {
@@ -273,7 +330,7 @@
 
     ["GET", /^\/pm\/config$/, function () {
       var c = JSON.parse(JSON.stringify(CFG));
-      c.kinds = db.kinds; c.workdays = db.workdays; c.days_off = daysOff(db);
+      c.kinds = db.kinds; c.workdays = db.workdays; c.days_off = daysOff(db); c.week_hours = weekHours(db);
       c.whatsapp.send_hours = db.wa.send_hours; c.whatsapp.reminder_time = db.wa.reminder_time; c.whatsapp.address = db.wa.address;
       c.whatsapp.templates.forEach(function (t) { if (db.wa.meta_names[t.id]) t.meta_name = db.wa.meta_names[t.id]; });
       c.gcal.title = db.gcal_title;
@@ -318,7 +375,8 @@
     ["GET", /^\/pm\/calendar$/, function (m, b, q) {
       var start = q.start, days = +(q.days || 7), end = iso(addDays(parse(start), days)), off = {}, all = daysOff(db);
       Object.keys(all).forEach(function (d) { if (d >= start && d < end) off[d] = all[d]; });
-      return { start: start, days: days, days_off: off, workdays: db.workdays, gcal: gcal(),
+      var av = []; for (var i = 0; i < days; i++) av.push(availability(db, addDays(parse(start), i)));
+      return { start: start, days: days, days_off: off, workdays: db.workdays, gcal: gcal(), availability: av,
         appointments: sortAppts(db.appts.filter(function (a) { return a.start >= start && a.start < end; })).map(function (a) { return Object.assign({}, a, { name: nameOf(a.record_id) }); }) };
     }],
     ["POST", /^\/pm\/appointments$/, function (m, b) {
@@ -554,7 +612,39 @@
       if (b.label) k.label = b.label; if (b.minutes > 0) k.minutes = b.minutes; if (b.price >= 0) k.price = b.price;
       return { ok: true };
     }],
-    ["PUT", /^\/pm\/workdays$/, function (m, b) { db.workdays = (b.days || []).map(Number); return { ok: true }; }],
+    ["PUT", /^\/pm\/workdays$/, function (m, b) {
+      var w = weekHours(db), next = {};
+      db.workdays = (b.days || []).map(Number);
+      db.workdays.forEach(function (d) { next[String(d)] = w[String(d)] || [["09:00", "19:00"]]; });
+      db.week_hours = next;
+      return { ok: true };
+    }],
+    ["GET", /^\/pm\/availability$/, function (m, b, q) {
+      var ym = q.month || iso(new Date()).slice(0, 7), first = parse(ym + "-01"), days = [];
+      for (var d = new Date(first); d.getMonth() === first.getMonth(); d = addDays(d, 1)) {
+        var a = availability(db, d), key = iso(d);
+        a.observance = OBSERVANCES[key] || null;
+        a.appointments = db.appts.filter(function (x) { return x.status !== "cancelled" && x.start.slice(0, 10) === key; }).length;
+        days.push(a);
+      }
+      return { month: ym, days: days, week_hours: weekHours(db) };
+    }],
+    ["PUT", /^\/pm\/week-hours$/, function (m, b) {
+      var clean = {};
+      Object.keys(b.hours || {}).forEach(function (k) { var r = ranges(b.hours[k]); if (r.length) clean[String(+k)] = r; });
+      db.week_hours = clean;
+      db.workdays = Object.keys(clean).map(Number).sort();
+      return { week_hours: clean };
+    }],
+    ["PUT", /^\/pm\/day-hours$/, function (m, b) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(String(b.day))) throw E(422, "day must be YYYY-MM-DD");
+      db.day_hours = db.day_hours || {};
+      if (b.reset) { delete db.day_hours[b.day]; delete db.days_off[b.day]; return { day: null }; }
+      db.day_hours[b.day] = { hours: ranges(b.hours || []), label: String(b.label || "").slice(0, 80) };
+      return { day: db.day_hours[b.day] };
+    }],
+    ["GET", /^\/pm\/stats\/patients$/, function () { return { patients: db.records.map(function (r) { return patientStats(r.record_id); }) }; }],
+    ["GET", /^\/pm\/records\/([^/]+)\/stats$/, function (m) { if (!rec(m[1])) throw E(404, "no such record"); return patientStats(m[1]); }],
     ["PUT", /^\/pm\/days-off$/, function (m, b) { if (!b.day) throw E(422, "day is required"); db.days_off[b.day] = b.label || "חופש"; return { ok: true }; }],
     ["POST", /^\/pm\/backup$/, function () { db.backup = { file: "records-" + stamp(new Date()).replace(/[-:T]/g, "").slice(0, 12) + ".db.gz.enc (הדגמה)", at: now() }; return { file: db.backup.file }; }],
     ["POST", /^\/pm\/backup\/check$/, function () {

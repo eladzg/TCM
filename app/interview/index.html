@@ -464,6 +464,36 @@ body.locked section:not(#view-patient):not(#intro) { display: none !important; }
 .dx.folded > :not(.dx-head):not(.bar) { display: none; }
 .dx-fold { margin-inline-start: auto; }
 .calib-toggle { font-size: .85rem; }
+/* folded chapters (fold.js) */
+details.fold { display: block; }
+details.fold > summary.fold-head { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--ink); font-size: 1rem; padding: 2px 0; }
+details.fold > summary.fold-head::-webkit-details-marker { display: none; }
+details.fold > summary.fold-head::before { content: "‹"; display: inline-block; width: 1em; text-align: center; color: var(--jade); font-size: 1.25rem; line-height: 1; transition: transform .18s ease; }
+details.fold[open] > summary.fold-head::before { transform: rotate(-90deg); }
+details.fold > summary.fold-head > h2, details.fold > summary.fold-head > h3 { margin: 0; }
+details.fold > summary.fold-head:hover h3, details.fold > summary.fold-head:hover h2 { color: var(--jade); }
+details.fold > .fold-body { display: grid; gap: 12px; margin-top: 12px; }
+details.panel.fold:not([open]) { padding-block: 10px; }
+.fold-badge { font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-weight: 400; }
+.fold-badge.red { color: var(--cinnabar); background: var(--cinnabar-soft); border-color: transparent; }
+.fold-badge.amber { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+.fold-tools { display: flex; gap: 8px; justify-content: flex-end; }
+#pt-details.fold > summary { color: var(--ink); font-size: 1rem; }
+/* warnings of one point or herb in a pop-up (treatment.js) */
+button.warnlink { border: 0; cursor: pointer; font: inherit; font-size: .8rem; }
+.warn-pop { position: absolute; z-index: 60; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: grid; gap: 8px; max-height: 70vh; overflow: auto; direction: rtl; }
+.warn-pop .pop-head { display: flex; align-items: center; gap: 4px; }
+.warn-pop .pop-x { margin-inline-start: auto; font-size: 1.1rem; line-height: 1; }
+.warn-pop .pop-foot { font-size: .85rem; }
+.warn-pop .pop-foot a { color: var(--jade); }
+.flag-sev { font-weight: 600; }
+.flag.caution .src { margin-top: 4px; }
+/* custom series and the prescription */
+.series-custom { font-size: .92rem; }
+.note.short { width: 11em; flex: none; }
+.rx-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.rx-box h4 { margin: 0; font-weight: 500; }
+.rx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: 8px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -544,6 +574,7 @@ body.locked section:not(#view-patient):not(#intro) { display: none !important; }
 <script src="treatment_kb.js"></script>
 <script src="body_map.js"></script>
 <script src="points3d.js"></script>
+<script src="fold.js"></script>
 <script src="treatment.js"></script>
 <script src="app.js"></script>
 <script src="demo_server.js"></script>

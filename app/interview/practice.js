@@ -73,6 +73,7 @@
     var bar = document.getElementById("record-bar"); if (bar) bar.hidden = true;
     document.querySelectorAll("nav.tabs button").forEach(function (b) { b.setAttribute("aria-selected", String(tabs[key] === b)); });
     try { history.replaceState(null, "", "#pm-" + key); } catch (e) { /* ignore */ }
+    if (key === "admin" && window.DOTSFold) window.DOTSFold.reset("pm-admin:");
     load(key, arg);
   }
   function load(key, arg) {
@@ -203,11 +204,14 @@
     var grid = el("div", { class: "pm-week" });
     for (var i = 0; i < 7; i++) {
       var d = addDays(calStart, i), key = iso(d);
-      var work = c.workdays.indexOf((d.getDay() + 6) % 7) !== -1;
+      // hours of availability of the date (weekly pattern, a date set apart, or a holiday)
+      var av = (c.availability || [])[i] || { open: c.workdays.indexOf((d.getDay() + 6) % 7) !== -1 && !c.days_off[key], hours: [], label: c.days_off[key] || "" };
       var items = c.appointments.filter(function (a) { return a.start.slice(0, 10) === key; });
-      if (!work && !items.length) continue;
-      var col = el("div", { class: "pm-day" + (c.days_off[key] ? " off" : "") + (key === iso(new Date()) ? " today" : "") }, [
-        el("div", { class: "pm-dayhead" }, [el("b", { text: DAYS_SUN[d.getDay()] }), " " + d.getDate() + "." + (d.getMonth() + 1), c.days_off[key] ? el("span", { class: "hint", text: " · " + c.days_off[key] }) : null])
+      if (!av.open && !items.length && !av.label) continue;
+      var note = av.open ? hoursText(av.hours) : "סגור" + (av.label ? " · " + av.label : "");
+      if (av.open && av.label) note += " · " + av.label;
+      var col = el("div", { class: "pm-day" + (av.open ? "" : " off") + (key === iso(new Date()) ? " today" : "") }, [
+        el("div", { class: "pm-dayhead" }, [el("b", { text: DAYS_SUN[d.getDay()] }), " " + d.getDate() + "." + (d.getMonth() + 1), note ? el("span", { class: "hint", text: " · " + note }) : null])
       ]);
       items.forEach(function (a) { col.appendChild(apptChip(a)); });
       if (!items.length) col.appendChild(el("p", { class: "empty", text: "פנוי" }));
@@ -264,12 +268,12 @@
           el("span", { class: "mini-row" }, [ident.phone ? el("span", { class: "hint", text: ident.phone }) : null,
             c.record.status !== "awaiting_patient" ? el("button", { class: "mini", type: "button", text: "הסיכום הקליני", onclick: function () { window.TCMRecords.open(rid); } }) : null,
             el("button", { class: "mini ghost", type: "button", text: "תיק אחר", onclick: function () { show("card"); } })])]),
-        el("nav", { class: "pm-rail" }, [["alerts", "התראות"], ["visits", "תורים וסדרות"], ["notes", "הערות ביקור"], ["mymop", "מדד MYMOP"], ["consent", "הסכמות"], ["wa", "וואטסאפ"], ["pay", "תשלומים"], ["timeline", "ציר זמן"]].map(function (x) {
+        el("nav", { class: "pm-rail" }, [["pstats", "מספרים"], ["alerts", "התראות"], ["visits", "תורים וסדרות"], ["notes", "הערות ביקור"], ["mymop", "מדד MYMOP"], ["consent", "הסכמות"], ["wa", "וואטסאפ"], ["pay", "תשלומים"], ["timeline", "ציר זמן"]].map(function (x) {
           return el("a", { href: "#pm-c-" + x[0], text: x[1], onclick: function (e) { e.preventDefault(); var t = document.getElementById("pm-c-" + x[0]); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); } });
         }))
       ]));
       var reload = function () { load("card", rid); };
-      [alertsPanel, visitsPanel, notesPanel, mymopPanel, consentPanel, waPanel, payPanel, timelinePanel].forEach(function (f) { v.appendChild(f(c, reload)); });
+      [patientStatsPanel, alertsPanel, visitsPanel, notesPanel, mymopPanel, consentPanel, waPanel, payPanel, timelinePanel].forEach(function (f) { v.appendChild(f(c, reload)); });
     }, fail(v));
   }
   function pickRecord() {
@@ -554,31 +558,119 @@
   }
 
   // ---- management ----
+  // The management tab opens with every chapter folded to its heading (user request 2026-12-11).
+  // Each chapter's panel is drawn as before (some load later) and sits inside the folded chapter.
+  function folded(key, p, badge) {
+    var h = p.querySelector("h2");
+    var title = h ? h.textContent : "";
+    return window.DOTSFold.section("pm-admin:" + key, [el("h2", { text: title })], [p], { cls: "panel pm-fold", badge: badge || "" });
+  }
   function renderAdmin(v) {
-    v.appendChild(statsPanel());
-    v.appendChild(waAdmin());
-    v.appendChild(gcalAdmin());
-    v.appendChild(pricesAdmin());
-    v.appendChild(daysAdmin());
-    v.appendChild(backupAdmin());
+    v.appendChild(el("div", { class: "row" }, [el("h2", { text: "ניהול" }), window.DOTSFold.toolbar(function () { return v; }, "pm-admin:")]));
+    v.appendChild(folded("stats", statsPanel()));
+    v.appendChild(folded("days", daysAdmin(), cfg.workdays.length + " ימים בשבוע"));
+    v.appendChild(folded("prices", pricesAdmin(), cfg.kinds.length + " סוגים"));
+    v.appendChild(folded("wa", waAdmin(), cfg.whatsapp.cloud_api ? "מחובר" : "ידני"));
+    v.appendChild(folded("gcal", gcalAdmin(), cfg.gcal.connected ? "מחובר" : "לא מחובר"));
+    v.appendChild(folded("backup", backupAdmin(), cfg.backup.latest ? "אחרון לפני " + Math.round(cfg.backup.age_hours) + " שעות" : "אין עדיין"));
   }
   function statsPanel() {
-    var p = panel("stats", "סטטיסטיקה של הקליניקה", [status("טוען…")]);
+    var p = panel("stats", "סטטיסטיקה", [status("טוען…")]);
+    var mode = "clinic";
+    var body = el("div", {});
+    var switcher = el("div", { class: "seg", role: "tablist" }, [["clinic", "כל הקליניקה"], ["patients", "לפי מטופל"]].map(function (x) {
+      return el("button", { type: "button", role: "tab", class: "mini" + (x[0] === mode ? " on" : ""), "aria-selected": String(x[0] === mode), text: x[1], onclick: function (e) {
+        mode = x[0];
+        Array.prototype.forEach.call(switcher.children, function (c) { c.classList.toggle("on", c === e.target); c.setAttribute("aria-selected", String(c === e.target)); });
+        draw();
+      } });
+    }));
+    function draw() {
+      body.textContent = "";
+      if (mode === "clinic") clinicStats(body); else patientStatsTable(body);
+    }
+    p.textContent = "";
+    p.appendChild(el("h2", { text: "סטטיסטיקה" }));
+    p.appendChild(switcher);
+    p.appendChild(body);
+    draw();
+    return p;
+  }
+  function clinicStats(box) {
+    box.appendChild(status("טוען…"));
     call("GET", "/pm/stats").then(function (s) {
-      p.textContent = "";
-      p.appendChild(el("h2", { text: "סטטיסטיקה של הקליניקה" }));
+      box.textContent = "";
       var max = Math.max.apply(null, s.months.map(function (m) { return m.visits + m.no_show; }).concat([1]));
-      p.appendChild(el("div", { class: "ep" }, [
+      box.appendChild(el("div", { class: "ep" }, [
         el("span", { text: "ביקורים ב־12 חודשים: " + s.months.reduce(function (a, m) { return a + m.visits; }, 0) }),
         el("span", { text: "אי הגעה: " + (s.no_show_rate === null ? "—" : Math.round(s.no_show_rate * 100) + "%") }),
         el("span", { text: "סדרות: " + s.series.total + " (הושלמו " + s.series.completed + ")" }),
         el("span", { text: "MYMOP: " + s.mymop.patients + " מטופלים" + (s.mymop.mean_change_s1 !== null ? ", שיפור ממוצע בבעיה 1: " + s.mymop.mean_change_s1 : "") })]));
-      p.appendChild(el("div", { class: "pm-bars" }, s.months.map(function (m) {
+      box.appendChild(el("div", { class: "pm-bars" }, s.months.map(function (m) {
         return el("div", { class: "pm-bar" }, [el("span", { class: "pm-month", text: m.month.slice(5) + "/" + m.month.slice(2, 4) }),
           el("span", { class: "pm-track" }, [el("i", { style: "width:" + (100 * m.visits / max) + "%" }), el("i", { class: "ns", style: "width:" + (100 * m.no_show / max) + "%" })]),
           el("span", { class: "hint", text: m.visits + " ביקורים" + (m.no_show ? " · " + m.no_show + " לא הגיעו" : "") + (m.new_records ? " · " + m.new_records + " חדשים" : "") + (m.revenue ? " · " + money(m.revenue) : "") })]);
       })));
-      p.appendChild(el("p", { class: "hint", text: "ספירות בלבד, בלי שמות ובלי טקסט חופשי." }));
+      box.appendChild(el("p", { class: "hint", text: "ספירות בלבד, בלי שמות ובלי טקסט חופשי." }));
+    }, fail(box));
+  }
+  function pct(x) { return x === null || x === undefined ? "—" : Math.round(x * 100) + "%"; }
+  function dmy(d) { return d ? d.slice(8, 10) + "." + d.slice(5, 7) + "." + d.slice(2, 4) : "—"; }
+  function seriesText(list) { return list.length ? list.map(function (x) { return x.done + "/" + x.length; }).join(", ") : "—"; }
+  function mymopText(m) { return m.change_s1 === null ? (m.n ? m.n + " מדידות" : "—") : (m.change_s1 > 0 ? "שיפור " + m.change_s1 : m.change_s1 < 0 ? "החמרה " + (-m.change_s1) : "ללא שינוי") + " (מ-" + m.first.s1 + " ל-" + m.last.s1 + ")"; }
+  // Every patient in one table, sortable; a row opens that patient's card.
+  function patientStatsTable(box) {
+    box.appendChild(status("טוען…"));
+    call("GET", "/pm/stats/patients").then(function (r) {
+      box.textContent = "";
+      var rows = r.patients.map(function (x) { x.name = recName(x.record_id); return x; });
+      var cols = [["name", "מטופל"], ["visits", "ביקורים"], ["no_show", "לא הגיע"], ["attendance", "הגעה"], ["last_visit", "ביקור אחרון"], ["next_visit", "הבא"],
+                  ["series", "סדרות"], ["mymop", "MYMOP בעיה 1"], ["balance", "יתרה"]];
+      var sortBy = "last_visit", dir = -1;
+      var q = input("search", { placeholder: "חיפוש לפי שם או מספר תיק", "aria-label": "חיפוש" });
+      var table = el("table", { class: "herbs pm-stats-table" });
+      function key(x, k) {
+        if (k === "series") return x.series.reduce(function (a, s) { return a + s.done; }, 0);
+        if (k === "mymop") return x.mymop.change_s1 === null ? -99 : x.mymop.change_s1;
+        if (k === "balance") return x.account.balance;
+        var v = x[k]; return v === null || v === undefined ? "" : v;
+      }
+      function draw() {
+        table.textContent = "";
+        table.appendChild(el("thead", {}, [el("tr", {}, cols.map(function (c) {
+          return el("th", {}, [el("button", { type: "button", class: "linkbtn", text: c[1] + (sortBy === c[0] ? (dir > 0 ? " ▲" : " ▼") : ""), onclick: function () {
+            if (sortBy === c[0]) dir = -dir; else { sortBy = c[0]; dir = c[0] === "name" ? 1 : -1; } draw(); } })]);
+        }))]));
+        var t = q.value.trim();
+        var list = rows.filter(function (x) { return !t || (x.name + " " + x.record_id).indexOf(t) !== -1; }).sort(function (a, b) {
+          var A = key(a, sortBy), B = key(b, sortBy); return (A > B ? 1 : A < B ? -1 : 0) * dir; });
+        table.appendChild(el("tbody", {}, list.map(function (x) {
+          return el("tr", {}, [
+            el("td", {}, [el("button", { type: "button", class: "linkbtn", text: x.name, onclick: function () { show("card", x.record_id); } })]),
+            el("td", { text: String(x.visits) }), el("td", { text: String(x.no_show) }), el("td", { text: pct(x.attendance) }),
+            el("td", { text: dmy(x.last_visit) }), el("td", { text: x.next_visit ? local(x.next_visit) : "—" }),
+            el("td", { text: seriesText(x.series) }), el("td", { text: mymopText(x.mymop) }),
+            el("td", { class: x.account.balance > 0 ? "pm-due" : "", text: money(x.account.balance) })]);
+        })));
+      }
+      q.addEventListener("input", draw);
+      draw();
+      box.appendChild(q);
+      box.appendChild(el("div", { class: "scroll" }, [table]));
+      box.appendChild(el("p", { class: "hint", text: "שיפור ב-MYMOP = הציון הראשון פחות האחרון בבעיה 1 (0 טוב ביותר, 6 גרוע ביותר). יתרה חיובית = חוב." }));
+    }, fail(box));
+  }
+  // One patient's numbers, at the top of the patient card.
+  function patientStatsPanel(c) {
+    var p = panel("pstats", "מספרים", [status("טוען…")]);
+    call("GET", "/pm/records/" + c.record_id + "/stats").then(function (x) {
+      p.textContent = "";
+      p.appendChild(el("h2", { text: "מספרים" }));
+      var tiles = [["ביקורים שהתקיימו", String(x.visits)], ["לא הגיע/ה", String(x.no_show)], ["בוטלו", String(x.cancelled)], ["אחוז הגעה", pct(x.attendance)],
+        ["ביקור ראשון", dmy(x.first_visit)], ["ביקור אחרון", dmy(x.last_visit)], ["הביקור הבא", x.next_visit ? local(x.next_visit) : "—"],
+        ["סדרות (התקיימו/מתוכננים)", seriesText(x.series)], ["MYMOP בעיה 1", mymopText(x.mymop)], ["הערות ביקור", String(x.notes)],
+        ["שולם", money(x.account.paid)], ["יתרה", money(x.account.balance)]];
+      p.appendChild(el("div", { class: "pm-tiles" }, tiles.map(function (t) { return el("div", { class: "pm-tile" }, [el("span", { class: "hint", text: t[0] }), el("b", { text: t[1] })]); })));
     }, fail(p));
     return p;
   }
@@ -689,18 +781,141 @@
       } })]);
     })), el("p", { class: "hint", text: "המחיר נקבע לתור ברגע הקביעה. תור בתוך חבילה לא מחויב בנפרד." }), box]);
   }
+  // ---- working days, holidays and hours of availability (user request 2026-12-11) ----
+  // A weekly pattern of hours, and a full month calendar with the holidays and named days, where any
+  // single date can be closed or given its own hours. A date set apart wins over the weekly pattern and
+  // over a holiday. Series and reminders follow these hours.
+  var MONTHS_HE = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
+  var calMonth = null;
+  function rangesEditor(initial) {
+    var box = el("span", { class: "ranges" });
+    function row(r) {
+      var a = input("time", { value: r ? r[0] : "09:00", "aria-label": "משעה" }), b = input("time", { value: r ? r[1] : "13:00", "aria-label": "עד שעה" });
+      var line = el("span", { class: "range" }, [a, "–", b, el("button", { type: "button", class: "mini ghost", "aria-label": "הסרת הטווח", text: "×", onclick: function () { line.remove(); } })]);
+      line._get = function () { return [a.value, b.value]; };
+      return line;
+    }
+    (initial || []).forEach(function (r) { box.appendChild(row(r)); });
+    var add = el("button", { type: "button", class: "mini", text: "+ טווח שעות", onclick: function () {
+      var last = box.querySelectorAll(".range");
+      if (last.length >= 4) return;
+      var prev = last.length ? last[last.length - 1]._get() : null;
+      box.insertBefore(row(prev ? [prev[1] < "15:00" ? "15:00" : prev[1], "19:00"] : ["09:00", "19:00"]), add);
+    } });
+    box.appendChild(add);
+    return { node: box, get: function () { return Array.prototype.map.call(box.querySelectorAll(".range"), function (l) { return l._get(); }).filter(function (r) { return r[0] && r[1]; }); } };
+  }
+  function hoursText(h) { return h.map(function (r) { return r[0] + " עד " + r[1]; }).join(", "); }   // words, not a dash: a dash between times reads backwards in RTL
   function daysAdmin() {
-    var box = el("div", {});
-    var checks = [6, 0, 1, 2, 3, 4, 5].map(function (d) { var c = el("input", { type: "checkbox", checked: cfg.workdays.indexOf(d) !== -1 ? "checked" : null }); c.dataset.d = d; return el("label", { class: "opt" }, [c, DAYS_HE[d]]); });
-    var day = input("date", {}), label = input("text", { placeholder: "סיבה (חופשה, כנס)", "aria-label": "סיבה" });
-    var off = Object.keys(cfg.days_off).sort().filter(function (d) { return d >= iso(new Date()); }).slice(0, 30);
-    return panel("days", "ימי עבודה וחופשות", [el("div", { class: "checks" }, checks),
-      el("button", { class: "mini", type: "button", text: "שמירת ימי העבודה", onclick: function () {
-        call("PUT", "/pm/workdays", { days: checks.map(function (l) { var c = l.querySelector("input"); return c.checked ? +c.dataset.d : null; }).filter(function (x) { return x !== null; }) }).then(function () { box.textContent = "נשמר."; }, fail(box));
-      } }),
-      el("p", { class: "hint", text: "החגים מחושבים מקומית מלוח השנה העברי (ראש השנה, יום כיפור, סוכות, שמיני עצרת, פסח, שביעי של פסח, שבועות, יום העצמאות)." }),
-      el("div", { class: "row" }, [day, label, el("button", { class: "mini", type: "button", text: "הוספת יום חופש", onclick: function () { call("PUT", "/pm/days-off", { day: day.value, label: label.value || "חופש" }).then(function () { load("admin"); }, fail(box)); } })]),
-      el("p", { class: "hint", text: "הקרובים: " + off.map(function (d) { return d.slice(8) + "." + d.slice(5, 7) + " " + cfg.days_off[d]; }).join(" · ") }), box]);
+    var box = el("div", { class: "pm-avail" });
+    var p = panel("days", "ימי עבודה, חגים ושעות פעילות", [box]);
+    drawAvail(box);
+    return p;
+  }
+  function drawAvail(box) {
+    box.textContent = "";
+    box.appendChild(status("טוען…"));
+    if (!calMonth) calMonth = iso(new Date()).slice(0, 7);
+    call("GET", "/pm/availability?month=" + calMonth).then(function (m) {
+      box.textContent = "";
+      box.appendChild(weekEditor(m.week_hours, box));
+      box.appendChild(monthGrid(m, box));
+      box.appendChild(vacationForm(box));
+    }, fail(box));
+  }
+  function weekEditor(week, box) {
+    var msg = el("span", { class: "hint", role: "status" });
+    var eds = {};
+    var rows = [6, 0, 1, 2, 3, 4, 5].map(function (d) {
+      var on = el("input", { type: "checkbox", checked: (week[String(d)] || []).length ? "checked" : null });
+      eds[d] = { on: on, r: rangesEditor((week[String(d)] || []).length ? week[String(d)] : [["09:00", "19:00"]]) };
+      function sync() { eds[d].r.node.hidden = !on.checked; }
+      on.addEventListener("change", sync); sync();
+      return el("div", { class: "pm-weekrow" }, [el("label", { class: "opt" }, [on, "יום " + DAYS_HE[d]]), eds[d].r.node]);
+    });
+    return el("details", { class: "pm-new", open: null }, [el("summary", { text: "השבוע הרגיל: " + [6, 0, 1, 2, 3, 4, 5].filter(function (d) { return (week[String(d)] || []).length; }).map(function (d) { return DAYS_HE[d] + " " + hoursText(week[String(d)]); }).join(" · ") }),
+      el("div", { class: "pm-week-hours" }, rows),
+      el("div", { class: "row" }, [el("button", { class: "btn", type: "button", text: "שמירת השבוע הרגיל", onclick: function () {
+        var out = {};
+        Object.keys(eds).forEach(function (d) { if (eds[d].on.checked) out[d] = eds[d].r.get(); });
+        if (!Object.keys(out).length) { msg.textContent = "צריך לפחות יום עבודה אחד."; return; }
+        call("PUT", "/pm/week-hours", { hours: out }).then(function () { cfg.workdays = Object.keys(out).map(Number); drawAvail(box); }, function (e) { msg.textContent = "לא נשמר: " + e.message; });
+      } }), msg])]);
+  }
+  function monthGrid(m, box) {
+    var y = +m.month.slice(0, 4), mo = +m.month.slice(5, 7);
+    function shift(n) { var d = new Date(y, mo - 1 + n, 1); calMonth = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); drawAvail(box); }
+    var editor = el("div", { class: "pm-dayedit" });
+    var lead = new Date(y, mo - 1, 1).getDay();
+    var cells = [];
+    for (var i = 0; i < lead; i++) cells.push(el("div", { class: "pm-cell blank", "aria-hidden": "true" }));
+    var today = iso(new Date());
+    m.days.forEach(function (d) {
+      var cls = "pm-cell" + (d.open ? "" : " closed") + (d.source === "holiday" ? " holiday" : "") + (d.source === "date" ? " custom" : "") + (d.day === today ? " today" : "");
+      var cell = el("button", { type: "button", class: cls, "aria-label": d.day, onclick: function () {
+        Array.prototype.forEach.call(box.querySelectorAll(".pm-cell.sel"), function (x) { x.classList.remove("sel"); });
+        cell.classList.add("sel");
+        dayEditor(d, editor, box);
+      } }, [
+        el("span", { class: "pm-dnum", text: String(+d.day.slice(8)) }),
+        d.holiday ? el("span", { class: "pm-hol", text: d.holiday }) : d.observance ? el("span", { class: "pm-obs", text: d.observance }) : null,
+        d.label && d.label !== d.holiday ? el("span", { class: "pm-lbl", text: d.label }) : null,
+        el("span", { class: "pm-hrs", text: d.open ? hoursText(d.hours) : "סגור" }),
+        d.appointments ? el("span", { class: "badge" + (d.open ? "" : " amber"), text: d.appointments + " תורים" }) : null]);
+      cells.push(cell);
+    });
+    return el("div", { class: "pm-month" }, [
+      el("div", { class: "row" }, [
+        el("button", { class: "mini", type: "button", text: "→ החודש הקודם", onclick: function () { shift(-1); } }),
+        el("h3", { class: "pm-mtitle", text: MONTHS_HE[mo - 1] + " " + y }),
+        el("button", { class: "mini", type: "button", text: "החודש הבא ←", onclick: function () { shift(1); } }),
+        el("button", { class: "mini ghost", type: "button", text: "החודש", onclick: function () { calMonth = iso(new Date()).slice(0, 7); drawAvail(box); } })]),
+      el("div", { class: "pm-grid" }, DAYS_SUN.map(function (n) { return el("div", { class: "pm-wd", text: n }); }).concat(cells)),
+      el("div", { class: "bm-legend" }, [el("span", {}, [el("i", { class: "lg open" }), "פתוח"]), el("span", {}, [el("i", { class: "lg closed" }), "סגור"]),
+        el("span", {}, [el("i", { class: "lg holiday" }), "חג"]), el("span", {}, [el("i", { class: "lg custom" }), "נקבע לתאריך הזה"])]),
+      el("p", { class: "hint", text: "לחיצה על תאריך פותחת אותו לעריכה: סגירה, שעות מיוחדות או חזרה לשבוע הרגיל. חגים נסגרים אוטומטית (ראש השנה, יום כיפור, סוכות, שמיני עצרת, פסח, שביעי של פסח, שבועות, יום העצמאות); ימים כמו ערבי חג, חול המועד וחנוכה מסומנים בלוח ונשארים פתוחים אלא אם תסגרו אותם." }),
+      editor]);
+  }
+  function dayEditor(d, editor, box) {
+    editor.textContent = "";
+    var dt = new Date(d.day + "T00:00");
+    var mode = d.source === "date" ? (d.open ? "hours" : "closed") : "week";
+    var msg = el("span", { class: "hint", role: "status" });
+    var label = input("text", { value: d.source === "date" ? d.label : "", placeholder: "סיבה או הערה (חופשה, כנס, יום קצר)", "aria-label": "סיבה" });
+    var r = rangesEditor(d.open && d.hours.length ? d.hours : [["09:00", "13:00"]]);
+    function radio(v, text) {
+      var i = el("input", { type: "radio", name: "pm-daymode", value: v, checked: mode === v ? "checked" : null, onchange: function () { mode = v; r.node.hidden = v !== "hours"; } });
+      return el("label", { class: "opt" }, [i, text]);
+    }
+    r.node.hidden = mode !== "hours";
+    var base = d.holiday ? "חג: " + d.holiday + " (סגור)" : "לפי השבוע הרגיל";
+    editor.appendChild(el("div", { class: "panel pm-dayform" }, [
+      el("h3", { text: DAYS_SUN[dt.getDay()] + " " + dt.toLocaleDateString("he-IL") + (d.observance ? " · " + d.observance : "") + (d.holiday ? " · " + d.holiday : "") }),
+      d.appointments ? el("p", { class: "flag amber", text: "יש " + d.appointments + " תורים בתאריך הזה. סגירה לא מבטלת אותם; כדאי לבדוק אותם ביומן." }) : null,
+      el("div", { class: "checks" }, [radio("week", base), radio("closed", "סגור"), radio("hours", "שעות מיוחדות")]),
+      r.node, field("הערה", label),
+      el("div", { class: "row" }, [el("button", { class: "btn", type: "button", text: "שמירה", onclick: function () {
+        var body = mode === "week" ? { day: d.day, reset: true } : { day: d.day, hours: mode === "closed" ? [] : r.get(), label: label.value.trim() };
+        if (mode === "hours" && !body.hours.length) { msg.textContent = "צריך טווח שעות אחד לפחות."; return; }
+        call("PUT", "/pm/day-hours", body).then(function () { drawAvail(box); }, function (e) { msg.textContent = "לא נשמר: " + e.message; });
+      } }), el("button", { class: "btn ghost", type: "button", text: "סגירה", onclick: function () { editor.textContent = ""; } }), msg])]));
+    editor.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  // A vacation: every date from-to closed with one note.
+  function vacationForm(box) {
+    var from = input("date", { "aria-label": "מתאריך" }), to = input("date", { "aria-label": "עד תאריך" });
+    var label = input("text", { placeholder: "חופשה", "aria-label": "סיבה" });
+    var msg = el("span", { class: "hint", role: "status" });
+    return el("details", { class: "pm-new" }, [el("summary", { text: "חופשה של כמה ימים" }),
+      el("div", { class: "row" }, [field("מתאריך", from), field("עד תאריך", to), field("סיבה", label),
+        el("button", { class: "btn", type: "button", text: "סגירת הימים", onclick: function () {
+          if (!from.value || !to.value || to.value < from.value) { msg.textContent = "צריך תאריך התחלה וסיום."; return; }
+          var days = [], d = new Date(from.value + "T00:00"), end = new Date(to.value + "T00:00");
+          for (; d <= end && days.length < 62; d = addDays(d, 1)) days.push(iso(d));
+          msg.textContent = "סוגר " + days.length + " ימים…";
+          days.reduce(function (pr, day) { return pr.then(function () { return call("PUT", "/pm/day-hours", { day: day, hours: [], label: label.value.trim() || "חופשה" }); }); }, Promise.resolve())
+            .then(function () { calMonth = from.value.slice(0, 7); drawAvail(box); }, function (e) { msg.textContent = "לא נשמר: " + e.message; });
+        } }), msg])]);
   }
   function backupAdmin() {
     var b = cfg.backup, box = el("div", {});
@@ -761,7 +976,23 @@
       ".pm-view .panel>h2:first-child,.pm-view .panel>.row:first-child>h2{font-weight:300;font-size:clamp(1.3rem,2vw,1.6rem);letter-spacing:-.01em;margin:0}",
       ".pm-view .panel>h2:first-child::before,.pm-view .panel>.row:first-child>h2::before{content:'';display:inline-block;width:9px;height:9px;margin-inline-end:10px;vertical-align:.12em;border-radius:50%;border:1.5px solid var(--jade);box-shadow:0 0 0 3px color-mix(in srgb,var(--jade) 14%,transparent),0 0 10px color-mix(in srgb,var(--jade) 45%,transparent)}",
       ".pm-view .panel h3{font-weight:400;font-size:1.02rem;color:var(--muted);letter-spacing:.01em}",
-      ".reclink{direction:ltr;unicode-bidi:isolate;font-family:var(--font-mono);font-size:.8rem;word-break:break-all}"
+      ".reclink{direction:ltr;unicode-bidi:isolate;font-family:var(--font-mono);font-size:.8rem;word-break:break-all}",
+      // folded chapters of the management tab: the inner panel loses its own frame and heading
+      ".pm-fold>.fold-body>.panel{background:none;border:0;padding:0;box-shadow:none;backdrop-filter:none}.pm-fold>.fold-body>.panel>h2:first-child{display:none}",
+      ".pm-fold>summary h2{font-weight:300;font-size:clamp(1.15rem,1.8vw,1.4rem);margin:0}",
+      ".seg{display:flex;gap:6px}.seg .on{background:var(--jade);color:var(--jade-ink)}",
+      ".pm-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.pm-tile{display:grid;gap:2px;padding:8px 12px;border:1px solid var(--edge);border-radius:14px;background:var(--glass)}.pm-tile b{font-weight:500;font-size:1.05rem}",
+      ".pm-stats-table th .linkbtn{font-weight:500}.pm-stats-table td{white-space:nowrap}",
+      ".pm-avail{display:grid;gap:14px}.pm-weekrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--edge)}.pm-weekrow>.opt{min-width:7em}",
+      ".ranges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.range{display:inline-flex;gap:4px;align-items:center}.range input{width:7.5em}",
+      ".pm-month{display:grid;gap:10px}.pm-mtitle{margin:0 8px;color:var(--ink)!important}",
+      ".pm-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}.pm-wd{font-size:.82rem;color:var(--muted);text-align:center}",
+      ".pm-cell{display:grid;align-content:start;gap:2px;min-height:86px;padding:6px 8px;text-align:start;border-radius:12px;border:1px solid var(--edge);background:var(--glass);color:var(--ink);font:inherit;font-size:.78rem;cursor:pointer}",
+      ".pm-cell.blank{background:none;border:0;cursor:default}.pm-cell.closed{background:color-mix(in srgb,var(--amber-soft) 55%,var(--glass))}.pm-cell.holiday{background:var(--cinnabar-soft)}",
+      ".pm-cell.custom{border:1.5px solid var(--jade)}.pm-cell.today{box-shadow:0 0 0 3px color-mix(in srgb,var(--jade) 35%,transparent)}.pm-cell.sel{outline:2px solid var(--jade);outline-offset:1px}",
+      ".pm-dnum{font-size:1rem;font-weight:500}.pm-hol{color:var(--cinnabar);font-weight:500}.pm-obs{color:var(--amber)}.pm-lbl{color:var(--jade)}.pm-hrs{color:var(--muted);font-variant-numeric:tabular-nums}",
+      ".lg{display:inline-block;width:12px;height:12px;border-radius:4px;margin-inline-end:5px;vertical-align:-1px;border:1px solid var(--edge)}.lg.open{background:var(--glass)}.lg.closed{background:var(--amber-soft)}.lg.holiday{background:var(--cinnabar-soft)}.lg.custom{border:1.5px solid var(--jade)}",
+      "@media(max-width:640px){.pm-cell{min-height:64px;padding:4px;font-size:.7rem}.pm-hrs{display:none}}"
     ].join("");
     document.head.appendChild(css);
     var m = /^#pm-(today|cal|admin)$/.exec(location.hash || "");
