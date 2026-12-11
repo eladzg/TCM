@@ -84,6 +84,23 @@ h1 { font-weight: 300; font-size: clamp(1.6rem, 5vw, 2.1rem); line-height: 1.15;
 label.opt { border-radius: 999px; padding: 8px 14px; min-height: 44px; background: var(--surface-2); }
 input[type="number"], textarea { background: var(--surface-2); border-radius: 12px; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline-color: var(--jade); }
+/* usability fixes (2026-12): equal answer buttons, quiet end link, confirm box, tel link, partial safety, risky formula */
+.answers.equal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.answers.equal .btn { min-width: 0; }
+.aside-row { display: flex; justify-content: flex-end; }
+.linkbtn { font: inherit; font-size: .85rem; background: none; border: 0; padding: 4px 2px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkbtn:hover { color: var(--ink); }
+.confirm-end { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--amber-soft, rgba(200,150,50,.12)); }
+.msg.alert a.tel { color: inherit; font-weight: 800; font-size: 1.15em; text-decoration: underline; }
+.hint:empty { display: none; }
+.flag.partial a { color: inherit; font-weight: 600; }
+label.opt.risky { opacity: .8; }
+.risk-tag { color: var(--cinnabar); font-size: .85em; }
+.override-reason { flex: 1; min-width: 12em; font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.flag-title { font-weight: 600; }
+.flag .flag-icon { display: inline-block; width: 1.4em; text-align: center; }
+.halt-view { display: grid; gap: 12px; }
+body:not(.dev) .devonly { display: none !important; }
 </style>
 </head>
 <body>

@@ -6,8 +6,10 @@
 # The prototype does keyword matching only; it is a backstop, not a replacement for the LLM Safety Monitor.
 
 emergency_template_he: >-
-  לפי מה שתיארת, ייתכן שמדובר במצב שדורש בדיקה רפואית דחופה. אנא פנה/י מיד למד"א בטלפון 101
-  או לחדר המיון הקרוב. הראיון הופסק, והמטפל/ת יקבל/תקבל הודעה.
+  לפי מה שתואר, ייתכן שמדובר במצב שדורש בדיקה רפואית דחופה. יש לפנות מיד למד"א בטלפון 101
+  או לחדר המיון הקרוב. הראיון הופסק. אם אתם בקליניקה, הראו את המסך הזה לצוות.
+# No server sends anything when the interview stops, so the text promises nothing about notifying the
+# clinician. The app turns "101" into a tel: link.
 
 # Category A questions asked at the start. Any "yes" halts the interview.
 red_flag_questions:

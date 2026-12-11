@@ -21,7 +21,9 @@
       else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
       else n.setAttribute(k, attrs[k]);
     });
-    (children || []).forEach(function (c) { if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    (function add(list) {
+      list.forEach(function (c) { if (Array.isArray(c)) add(c); else if (c) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    })(children || []);
     return n;
   }
   function say(text, cls, meta) {
@@ -45,8 +47,23 @@
     });
     chat.appendChild(box);
   }
+  // The emergency message, with "101" as a link that dials it on a phone.
+  function emergency() {
+    var t = kb.safety.emergency_template_he;
+    var m = el("div", { class: "msg alert", role: "alert" });
+    var i = t.indexOf("101");
+    if (i === -1) m.textContent = t;
+    else {
+      m.appendChild(document.createTextNode(t.slice(0, i)));
+      m.appendChild(el("a", { href: "tel:101", class: "tel", text: "101" }));
+      m.appendChild(document.createTextNode(t.slice(i + 3)));
+    }
+    chat.appendChild(m);
+    m.scrollIntoView({ block: "nearest" });
+    return m;
+  }
   function halt() {
-    say(kb.safety.emergency_template_he, "alert");
+    emergency();
     step = "halted";
     if (PATIENT) return window.TCMPatient.submit(state, { say: say, el: el, panel: panel });
     renderClinician();
@@ -62,53 +79,88 @@
     objective = { tongue: null, pulse: null };
     scenario = null;
     step = "intake";
-    say("שלום, אני עוזר/ת האינטייק של הקליניקה. אשאל כמה שאלות לפני הפגישה, והמטפל/ת יעבור/תעבור על התשובות. אני לא נותן/ת אבחנה או טיפול.");
+    say("שלום, אני העוזר הדיגיטלי של הקליניקה. אשאל כמה שאלות לפני הפגישה, והמטפל יעבור על התשובות. אני לא נותן אבחנה או טיפול.");
+    // Age, sex and (where it applies) pregnancy must each get an explicit answer: the safety check
+    // depends on them. "Prefer not to say" is an answer; an empty field is not.
     var age = el("input", { type: "number", id: "age", min: "1", max: "120", inputmode: "numeric", style: "width:6em" });
-    var sexRow = el("div", { class: "row" }, [
+    var ageNo = el("input", { type: "checkbox", id: "age-skip" });
+    var sexRow = el("div", { class: "row", role: "radiogroup", "aria-label": "מין" }, [
       el("span", { text: "מין:" }),
       el("label", { class: "opt" }, [el("input", { type: "radio", name: "sex", value: "F", id: "sex-f" }), "אישה"]),
-      el("label", { class: "opt" }, [el("input", { type: "radio", name: "sex", value: "M", id: "sex-m" }), "גבר"])
+      el("label", { class: "opt" }, [el("input", { type: "radio", name: "sex", value: "M", id: "sex-m" }), "גבר"]),
+      el("label", { class: "opt" }, [el("input", { type: "radio", name: "sex", value: "X", id: "sex-x" }), "לא רוצה לציין"])
     ]);
+    var pregQ = el("span", {});
+    var pregU = el("span", {});
     var preg = el("div", { class: "row", hidden: "" }, [
-      el("span", { text: "האם יש אפשרות שאת בהיריון?" }),
+      pregQ,
       el("label", { class: "opt" }, [el("input", { type: "radio", name: "preg", value: "yes", id: "preg-y" }), "כן"]),
       el("label", { class: "opt" }, [el("input", { type: "radio", name: "preg", value: "no", id: "preg-n" }), "לא"]),
-      el("label", { class: "opt" }, [el("input", { type: "radio", name: "preg", value: "unknown", id: "preg-u" }), "לא בטוחה"])
+      el("label", { class: "opt" }, [el("input", { type: "radio", name: "preg", value: "unknown", id: "preg-u" }), pregU])
     ]);
-    function syncPreg() {
-      var f = document.getElementById("sex-f").checked;
+    var hint = el("p", { class: "hint", "aria-live": "polite" });
+    var go = el("button", { class: "btn", type: "button", text: "המשך", disabled: "" });
+    function val(name) { return (document.querySelector("input[name=" + name + "]:checked") || {}).value; }
+    function sync() {
+      var sex = val("sex");
       var a = Number(age.value);
-      preg.hidden = !(f && (!a || (a >= 12 && a <= 55)));
+      if (ageNo.checked) { age.value = ""; age.disabled = true; a = 0; } else age.disabled = false;
+      // asked of women, and of anyone who did not state their sex, unless the age rules it out
+      preg.hidden = !((sex === "F" || sex === "X") && (!a || (a >= 12 && a <= 55)));
+      pregQ.textContent = sex === "F" ? "האם יש אפשרות שאת בהיריון?" : "האם יש אפשרות של היריון?";
+      pregU.textContent = sex === "F" ? "לא בטוחה" : "לא בטוח";
+      var missing = [];
+      if (!(a >= 1 && a <= 120) && !ageNo.checked) missing.push("גיל");
+      if (!sex) missing.push("מין");
+      if (!preg.hidden && !val("preg")) missing.push("היריון");
+      if (missing.length) go.setAttribute("disabled", ""); else go.removeAttribute("disabled");
+      hint.textContent = missing.length ? "כדי להמשיך, חסרה תשובה על: " + missing.join(", ") + ". אפשר לבחור 'לא רוצה לציין'." : "";
     }
-    sexRow.addEventListener("change", syncPreg);
-    age.addEventListener("input", syncPreg);
-    var go = el("button", { class: "btn", type: "button", text: "המשך" });
-    var p = panel([el("label", { class: "row" }, [el("span", { text: "גיל:" }), age]), sexRow, preg, go]);
+    [sexRow, preg].forEach(function (r) { r.addEventListener("change", sync); });
+    age.addEventListener("input", sync);
+    ageNo.addEventListener("change", sync);
+    var p = panel([
+      el("div", { class: "row" }, [el("label", { for: "age", text: "גיל:" }), age, el("label", { class: "opt" }, [ageNo, "לא רוצה לציין"])]),
+      sexRow, preg, hint, go]);
+    sync();
     go.addEventListener("click", function () {
-      var sex = (document.querySelector("input[name=sex]:checked") || {}).value;
-      var pr = (document.querySelector("input[name=preg]:checked") || {}).value;
-      state.patient = { age: Number(age.value) || null, sex: sex || null,
-                        pregnancy: preg.hidden ? "na" : (pr || "unknown") };
+      sync();
+      if (go.disabled) return;
+      var sex = val("sex");
+      var pr = preg.hidden ? "na" : val("preg");
+      state.patient = { age: ageNo.checked ? null : Number(age.value), sex: sex, pregnancy: pr };
+      if (ageNo.checked) state.patient.age_declined = true;
       p.remove();
-      say([state.patient.age ? "גיל " + state.patient.age : "", sex === "F" ? "אישה" : sex === "M" ? "גבר" : "",
-           pr === "yes" ? "ייתכן היריון" : pr === "no" ? "לא בהיריון" : ""].filter(Boolean).join(", ") || "דילגתי", "pt");
+      say([state.patient.age ? "גיל " + state.patient.age : "גיל: לא רוצה לציין",
+           sex === "F" ? "אישה" : sex === "M" ? "גבר" : "מין: לא רוצה לציין",
+           pr === "yes" ? "ייתכן היריון" : pr === "no" ? "לא בהיריון" : pr === "unknown" ? "לא בטוח לגבי היריון" : ""].filter(Boolean).join(", "), "pt");
       redFlags();
     });
   }
 
   function redFlags() {
     step = "redflags";
-    say("לפני שנתחיל: האם אחד מהדברים האלה קורה לך עכשיו?");
+    say("לפני שנתחיל: האם אחד מהדברים האלה קורה עכשיו? סמנו כל מה שנכון.");
     var boxes = kb.safety.red_flag_questions.map(function (q) {
       return el("label", { class: "opt" }, [el("input", { type: "checkbox", value: q.id, id: "rf-" + q.id }), q.q_he]);
     });
-    var none = el("button", { class: "btn no", type: "button", text: "אף אחד מאלה" });
-    var yes = el("button", { class: "btn", type: "button", text: "סימנתי" });
-    var p = panel([el("div", { style: "display:grid;gap:6px" }, boxes), el("div", { class: "answers" }, [none, yes])]);
+    var none = el("button", { class: "btn no", type: "button", text: "אין לי אף אחד מאלה" });
+    var yes = el("button", { class: "btn", type: "button", text: "סימנתי", disabled: "" });
+    var list = el("div", { style: "display:grid;gap:6px" }, boxes);
+    var p = panel([list, el("div", { class: "answers" }, [none, yes])]);
+    // "Marked" only with something marked; "none of these" only with nothing marked.
+    list.addEventListener("change", function () {
+      var any = !!list.querySelector("input:checked");
+      if (any) { yes.removeAttribute("disabled"); none.setAttribute("disabled", ""); }
+      else { yes.setAttribute("disabled", ""); none.removeAttribute("disabled"); }
+    });
     function done(useChecks) {
       var checked = useChecks ? Array.prototype.slice.call(p.querySelectorAll("input:checked")) : [];
       p.remove();
-      if (!checked.length) { say("אף אחד מאלה", "pt"); return meds(); }
+      if (!checked.length) {
+        if (useChecks) return;
+        say("אין לי אף אחד מאלה", "pt"); return meds();
+      }
       checked.forEach(function (c) { E.redFlagAnswer(state, c.value, true); say(c.parentNode.textContent, "pt"); });
       halt();
     }
@@ -131,20 +183,34 @@
     t.focus();
   }
 
+  // Three answers: a list, an explicit "I take no medications", or skipped. Skipped is not "none":
+  // the clinician sees it as a warning next to the safety check.
   function meds() {
     step = "meds";
-    say("אילו תרופות, ויטמינים או תוספים את/ה לוקח/ת כרגע? אם יש מחלות רקע או אלרגיות, אפשר לכתוב גם אותן.");
-    composer("למשל: אלטרוקסין, ויטמין D. אם אין, כתוב/כתבי 'אין'", function (v) {
-      say(v || "אין", "pt");
-      E.ingestMedications(state, v);
+    say("אילו תרופות, ויטמינים או תוספים נלקחים כרגע? אם יש מחלות רקע או אלרגיות, אפשר לכתוב גם אותן.");
+    var t = el("textarea", { id: "composer-meds", placeholder: "למשל: אלטרוקסין, ויטמין D" });
+    var send = el("button", { class: "btn", type: "button", text: "שליחה", disabled: "" });
+    var none = el("button", { class: "btn no", type: "button", text: "אין לי תרופות או תוספים" });
+    var skip = el("button", { class: "linkbtn", type: "button", text: "דילוג על השאלה" });
+    var p = panel([t, el("div", { class: "answers" }, [send, none]), el("div", { class: "aside-row" }, [skip])]);
+    function done(text, status, shown) {
+      p.remove();
+      say(shown, "pt");
+      E.ingestMedications(state, text, status);
       complaint();
-    }, true);
+    }
+    t.addEventListener("input", function () { if (t.value.trim()) send.removeAttribute("disabled"); else send.setAttribute("disabled", ""); });
+    send.addEventListener("click", function () { var v = t.value.trim(); if (v) done(v, "listed", v); });
+    t.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send.click(); } });
+    none.addEventListener("click", function () { done("", "none", "אין לי תרופות או תוספים"); });
+    skip.addEventListener("click", function () { done("", "unanswered", "דילגתי על שאלת התרופות"); });
+    t.focus();
   }
 
   function complaint() {
     step = "complaint";
-    say("ספר/י לי במילים שלך מה מביא אותך לטיפול. מה מרגישים, ממתי, ומה מחמיר או מקל?");
-    composer("כתוב/כתבי בחופשיות", function (v) {
+    say("מה מביא אותך לטיפול? אפשר לתאר במילים שלך מה מרגישים, ממתי, ומה מחמיר או מקל.");
+    composer("כתיבה חופשית", function (v) {
       say(v, "pt");
       var r = E.ingestText(state, v, "chief_complaint");
       if (r.halted) return halt();
@@ -169,14 +235,27 @@
       E.answerQuestion(state, current, v);
       ask();
     }
-    var t = el("textarea", { id: "free-" + n, placeholder: "או כתוב/כתבי תשובה במילים שלך", style: "min-height:44px" });
+    var t = el("textarea", { id: "free-" + n, placeholder: "אפשר גם לכתוב תשובה במילים שלך", style: "min-height:44px" });
     var sendFree = el("button", { class: "btn ghost", type: "button", text: "שליחה" });
+    // Ending early is a quiet link in the corner, and asks first.
+    var end = el("button", { class: "linkbtn end-link", type: "button", text: "סיום הראיון" });
+    end.addEventListener("click", function () {
+      if (p.querySelector(".confirm-end")) return;
+      var box = el("div", { class: "confirm-end", role: "alertdialog", "aria-label": "סיום הראיון" }, [
+        el("span", { text: "נשארו עוד כמה שאלות שעוזרות למטפל. לסיים בכל זאת?" }),
+        el("div", { class: "answers" }, [
+          el("button", { class: "btn", type: "button", text: "להמשיך בשאלות", onclick: function () { box.remove(); } }),
+          el("button", { class: "btn no", type: "button", text: "לסיים עכשיו", onclick: function () { p.remove(); finish(); } })
+        ])]);
+      p.appendChild(box);
+      box.querySelector("button").focus();
+    });
     p = panel([
-      el("div", { class: "answers" }, [
-        el("button", { class: "btn", type: "button", text: "כן", onclick: function () { answer(true, "כן"); } }),
+      el("div", { class: "aside-row" }, [end]),
+      el("div", { class: "answers equal" }, [
+        el("button", { class: "btn no", type: "button", text: "כן", onclick: function () { answer(true, "כן"); } }),
         el("button", { class: "btn no", type: "button", text: "לא", onclick: function () { answer(false, "לא"); } }),
-        el("button", { class: "btn no", type: "button", text: "לא בטוח/ה", onclick: function () { answer(null, "לא בטוח/ה"); } }),
-        el("button", { class: "btn ghost", type: "button", text: "סיום הראיון", onclick: function () { p.remove(); finish(); } })
+        el("button", { class: "btn no", type: "button", text: "לא בטוח", onclick: function () { answer(null, "לא בטוח"); } })
       ]),
       el("div", { class: "row" }, [t, sendFree]),
       el("span", { class: "progress", text: "עד " + E.MAX_ADAPTIVE + " שאלות הבחנה אחרי הסקירה הכללית" })
@@ -208,7 +287,7 @@
   function finish() {
     step = "done";
     current = null;
-    say("תודה רבה! המטפל/ת יעבור/תעבור על התשובות לפני הפגישה. אם יש עוד משהו שחשוב לך שיידע/תדע, אפשר לכתוב אותו כאן.");
+    say("תודה רבה! המטפל יעבור על התשובות לפני הפגישה. אם יש עוד משהו חשוב שכדאי שיידע, אפשר לכתוב אותו כאן.");
     composer("לא חובה", function (v) {
       if (v) {
         say(v, "pt");
@@ -217,7 +296,7 @@
         showUnderstood(r.findings);
       }
       if (PATIENT) return window.TCMPatient.submit(state, { say: say, el: el, panel: panel });
-      say("הראיון הסתיים. הסיכום מחכה למטפל/ת בלשונית 'סיכום למטפל'.");
+      say("הראיון הסתיים. תודה!");
       renderClinician();
     }, true);
     renderClinician();
@@ -282,15 +361,90 @@
     return ul;
   }
 
+  // Flag titles in Hebrew, by severity; the code stays in the JSON export (and the title attribute).
   var FLAG_HE = {
-    SAFETY_CATEGORY_A: "סימן אזהרה דחוף: ",
-    SAFETY_CATEGORY_C: "שיקול בטיחות לטיפול: ",
-    SAFETY_CATEGORY_D: "מידע בטיחותי לא ודאי: ",
-    PREGNANCY_STATUS_UNKNOWN: "סטטוס היריון לא אושר (אישה בגיל הפוריות).",
-    PREGNANCY: "המטופלת מדווחת על היריון אפשרי.",
-    OBJECTIVE_FINDINGS_MISSING: "לשון או דופק לא הוזנו, ולכן רמת הביטחון מוגבלת.",
-    PLACEHOLDER_WEIGHTS: "הקישורים בין תסמינים לתבניות נגזרו אוטומטית מ-WHO 2022 ומהתקן GB/T 16751.2. למשקלות יש טיוטה מרשומות TCM-SD רק בתבניות שיש להן מספיק נתונים. הדירוג הוא הצעה בלבד."
+    SAFETY_CATEGORY_A: ["דחוף", "סימן אזהרה דחוף"],
+    SAFETY_CATEGORY_C: ["שיקול בטיחות", "שיקול בטיחות לטיפול"],
+    SAFETY_CATEGORY_D: ["מידע לא ודאי", "מידע בטיחותי לא ודאי"],
+    PREGNANCY_STATUS_UNKNOWN: ["היריון לא אושר", "סטטוס היריון לא אושר. בדיקת הבטיחות מתייחסת אליו כהיריון."],
+    PREGNANCY: ["היריון", "המטופלת מדווחת על היריון אפשרי."],
+    AGE_MISSING: ["חסר גיל", "המטופל לא מסר גיל."],
+    SEX_MISSING: ["חסר מין", "המטופל לא מסר מין."],
+    MEDICATIONS_UNANSWERED: ["תרופות: לא ענה", "שאלת התרופות לא נענתה. זה לא אותו דבר כמו 'אין תרופות'."],
+    OBJECTIVE_FINDINGS_MISSING: ["", "ולכן רמת הביטחון מוגבלת."],
+    PLACEHOLDER_WEIGHTS: ["משקלות טיוטה", "הקישורים בין תסמינים לתבניות נגזרו אוטומטית מ-WHO 2022 ומהתקן GB/T 16751.2. למשקלות יש טיוטה מרשומות TCM-SD רק בתבניות שיש להן מספיק נתונים. הדירוג הוא הצעה בלבד."]
   };
+  var SEV_ICON = { red: "⚠", amber: "◐", info: "ⓘ" };
+  function flagView(f) {
+    var t = FLAG_HE[f.code] || ["הערה", ""];
+    var title = t[0], body = t[1];
+    if (f.code === "OBJECTIVE_FINDINGS_MISSING") {
+      var m = (f.missing || ["tongue", "pulse"]).map(function (k) { return k === "tongue" ? "לשון" : "דופק"; });
+      title = m.length > 1 ? "חסרים לשון ודופק" : "חסר: " + m[0];
+      body = (m.length > 1 ? "לשון ודופק לא הוזנו, " : m[0] + " לא הוזן, ") + body;
+    }
+    return el("div", { class: "flag " + f.severity, title: f.code }, [
+      el("span", { class: "flag-icon", "aria-hidden": "true", text: SEV_ICON[f.severity] || "" }),
+      el("span", { class: "flag-title", text: title + (body ? ": " : "") }), body,
+      f.code.indexOf("SAFETY_") === 0 && f.message_en ? [" (", el("bdi", { class: "en", dir: "ltr", text: f.message_en }), ")"] : null,
+      f.verbatim_he ? " · “" + f.verbatim_he + "”" : ""
+    ]);
+  }
+
+  // The intake answers, editable by the clinician: the safety check's partial-data link opens this.
+  function patientDetails() {
+    var pt = state.patient;
+    var gaps = E.missingSafetyData(pt);
+    var age = el("input", { type: "number", min: "1", max: "120", value: pt.age || "", style: "width:6em", "aria-label": "גיל" });
+    function radio(name, value, label, cur) {
+      var i = el("input", { type: "radio", name: "pd-" + name, value: value });
+      i.checked = cur === value;
+      return el("label", { class: "opt" }, [i, label]);
+    }
+    var meds = el("input", { type: "text", value: pt.medications || "", placeholder: "תרופות, תוספים, רקע", style: "flex:1;min-width:12em" });
+    var ms = pt.medications_status || (pt.medications ? "listed" : "unanswered");
+    var save = el("button", { class: "btn", type: "button", text: "עדכון" });
+    var box = el("details", { class: "panel", id: "pt-details" }, [
+      el("summary", { text: "פרטי המטופל לבדיקת הבטיחות" + (gaps.length ? " · חסר: " + gaps.map(function (g) { return window.TCMEngine.GAP_HE[g]; }).join(", ") : "") }),
+      el("div", { class: "row" }, [el("span", { text: "גיל:" }), age]),
+      el("div", { class: "row" }, [el("span", { text: "מין:" }), radio("sex", "F", "אישה", pt.sex), radio("sex", "M", "גבר", pt.sex), radio("sex", "X", "לא נמסר", pt.sex === "F" || pt.sex === "M" ? pt.sex : "X")]),
+      el("div", { class: "row" }, [el("span", { text: "היריון:" }), radio("preg", "yes", "כן / אפשרי", pt.pregnancy), radio("preg", "no", "לא", pt.pregnancy),
+        radio("preg", "unknown", "לא אושר", pt.pregnancy === "yes" || pt.pregnancy === "no" ? null : "unknown")]),
+      el("div", { class: "row" }, [el("span", { text: "תרופות:" }), meds, radio("ms", "none", "אין (אושר)", ms)]),
+      save]);
+    if (gaps.length) box.setAttribute("open", "");
+    save.addEventListener("click", function () {
+      var v = function (n) { return (box.querySelector("input[name=pd-" + n + "]:checked") || {}).value; };
+      var sex = v("sex");
+      pt.age = Number(age.value) || null;
+      pt.sex = sex === "X" ? null : sex;
+      pt.pregnancy = sex === "M" ? "na" : v("preg") || "unknown";
+      var noMeds = v("ms") === "none";
+      if (meds.value.trim() !== (pt.medications || "") || noMeds !== (ms === "none")) {
+        E.ingestMedications(state, noMeds ? "" : meds.value.trim(), noMeds ? "none" : meds.value.trim() ? "listed" : "unanswered");
+      }
+      pt.details_by_clinician = true;
+      renderClinician();
+    });
+    return box;
+  }
+
+  // After an emergency stop the clinician sees only why the interview stopped and what to do.
+  function haltedView(rep) {
+    var reasons = rep.flags.filter(function (f) { return f.code === "SAFETY_CATEGORY_A"; });
+    var p = state.patient || {};
+    return el("div", { class: "halt-view" }, [
+      scenarioBanner(),
+      el("div", { class: "panel" }, [
+        el("h2", { text: "הראיון נעצר: סימן אזהרה דחוף" }),
+        el("p", { style: "margin:0", text: "המערכת לא מציגה הצעות טיפול אחרי עצירה. נדרשת פנייה רפואית לפני כל טיפול." }),
+        el("div", { class: "flags" }, reasons.map(flagView)),
+        el("p", { style: "margin:0" }, ["מד״א: ", el("a", { href: "tel:101", class: "tel", text: "101" })]),
+        el("p", { class: "hint", style: "margin:0", text: [p.age ? "גיל " + p.age : "", p.sex === "F" ? "אישה" : p.sex === "M" ? "גבר" : "",
+          recordId ? "תיק " + recordId : ""].filter(Boolean).join(" · ") + (recordId ? ". פרטי הקשר בתיק המטופל." : "") })
+      ])
+    ]);
+  }
 
   function gbToggle() {
     var box = el("input", { type: "checkbox", id: "gb-patterns", onchange: function (e) { state.gbPatterns = e.target.checked; renderClinician(); } });
@@ -304,12 +458,14 @@
     E.setObjective(state, "pulse", objective.pulse);
     var rep = E.report(state, { session_id: recordId || "proto_session" });
     clin.textContent = "";
-    var flagBox = el("div", { class: "flags" }, rep.flags.map(function (f) {
-      var he = FLAG_HE[f.code] || "";
-      return el("div", { class: "flag " + f.severity, title: f.code }, [
-        he, f.code.indexOf("SAFETY_") === 0 ? el("bdi", { text: f.message_en }) : null, f.verbatim_he ? " · “" + f.verbatim_he + "”" : ""
-      ]);
-    }));
+    if (step === "halted" || state.halted) {
+      clin.appendChild(haltedView(rep));
+      if (window.TCMTreatmentUI) window.TCMTreatmentUI.reset();
+      return;
+    }
+    // Before any interview there is nothing to flag yet.
+    var started = Object.keys(state.answers).length || state.patient.medications_status || state.patient.sex || state.patient.age;
+    var flagBox = el("div", { class: "flags" }, started ? rep.flags.map(flagView) : []);
     var ep = rep.eight_principles;
     var heb = { interior: "פנים", exterior: "חוץ", cold: "קור", heat: "חום", deficiency: "חוסר", excess: "עודף", mixed: "מעורב", undetermined: "לא הוכרע" };
     var dxs = rep.differential.map(function (d) {
@@ -326,7 +482,7 @@
       card.appendChild(el("h3", { text: "תומך (" + d.supporting.length + ")" }));
       card.appendChild(evList(d.supporting, function (x) {
         var m = x.matched_manifestation_en || "";
-        return el("li", {}, [s[x.feature_id].label_he + " ", el("span", { class: "en", text: I.he(m) ? "“" + I.he(m) + "” " : m }), I.he(m) ? el("span", { class: "zh", text: m }) : null,
+        return el("li", {}, [s[x.feature_id].label_he + " ", (I.he(m) ? el("span", { class: "q-he", text: "“" + I.he(m) + "” " }) : el("bdi", { class: "en", dir: "ltr", text: m })), I.he(m) ? el("bdi", { class: "zh", text: m }) : null,
           " ", el("span", { class: "id", text: x.sources.join("+") + (x.records ? " · " + x.records + " · משקל " + x.weight : "") }),
           " ", answerButtons(x.feature_id, true)]);
       }));
@@ -340,7 +496,7 @@
         var det = el("details", { open: "" }, [el("summary", { text: "לא נשאל / לא נבדק (" + d.missing_key_manifestations.length + "): סמנו כן/לא כדי לדייק" })]);
         det.appendChild(evList(d.missing_key_manifestations, function (x) {
           var m = x.manifestation_en || "";
-          return el("li", {}, [s[x.feature_id].label_he + " ", el("span", { class: "en", text: I.he(m) ? "“" + I.he(m) + "” " : m }), I.he(m) ? el("span", { class: "zh", text: m }) : null, " ",
+          return el("li", {}, [s[x.feature_id].label_he + " ", (I.he(m) ? el("span", { class: "q-he", text: "“" + I.he(m) + "” " }) : el("bdi", { class: "en", dir: "ltr", text: m })), I.he(m) ? el("bdi", { class: "zh", text: m }) : null, " ",
             answerButtons(x.feature_id, undefined)]);
         }));
         card.appendChild(det);
@@ -385,13 +541,15 @@
         dq ? el("p", { style: "margin:0;font-size:.92rem", text: "שאלת הבחנה מוצעת: " + dq.question_he }) : null
       ]),
       flagBox,
+      started ? patientDetails() : null,
       el("div", { class: "grid2" }, [objectivePanel("tongue", "לשון"), objectivePanel("pulse", "דופק")]),
       el("div", { class: "panel" }, [
         el("h3", { text: "ממצאים מהראיון (" + yes.length + " קיימים, " + no.length + " נשללו)" }),
         el("div", { class: "understood", style: "justify-self:start;max-width:none" },
           yes.map(function (f) { return el("span", { class: "chip", text: f.label_he, title: f.verbatim_he || "" }); })
             .concat(no.map(function (f) { return el("span", { class: "chip neg", text: f.label_he }); }))),
-        state.patient.medications ? el("p", { style: "margin:0;font-size:.9rem", text: "תרופות ורקע: " + state.patient.medications }) : null
+        el("p", { style: "margin:0;font-size:.9rem", text: "תרופות ורקע: " + (state.patient.medications ||
+          (state.patient.medications_status === "none" ? "אין (המטופל סימן במפורש)" : "לא ענה על השאלה")) })
       ]),
       el("div", { class: "row" }, [el("h2", { text: "תבניות אפשריות" }),
         el("label", { class: "hint", title: "1,311 תבניות מהתקן הסיני GB/T 16751.2 שאינן ברשימת WHO 2022. הן מקבלות משקל נמוך יותר בדירוג." }, [
@@ -411,8 +569,11 @@
 
   // ---- tabs and demo ----
   var recordId = null;    // the server record open in the clinician view (records.js), if any
+  // Sample cases are tools for the clinician and for testing: shown on the clinician tab, or with ?dev=1.
+  var DEV = /[?&]dev=1\b/.test(location.search);
   function showTab(which) {
     if (PATIENT) return;
+    document.body.classList.toggle("dev", DEV || which === "clin");
     document.getElementById("tab-patient").setAttribute("aria-selected", which === "patient");
     document.getElementById("tab-clin").setAttribute("aria-selected", which === "clin");
     document.getElementById("view-patient").hidden = which !== "patient";
@@ -440,14 +601,14 @@
     chat.textContent = "";
     scenario = c;
     var p = c.patient;
-    say("מקרה לדוגמה: " + c.title + ". " + (p.sex === "F" ? "אישה" : "גבר") + " בן/בת " + p.age +
+    say("מקרה לדוגמה: " + c.title + ". " + (p.sex === "F" ? "אישה בת " : "גבר בן ") + p.age +
         (p.sex === "F" ? (p.pregnancy === "yes" ? ", בהיריון" : p.pregnancy === "no" ? ", לא בהיריון" : ", סטטוס היריון לא נמסר") : "") + ".", "sys");
     var obj = D.run(E, state, c, function (x, who) {
       if (who === "understood") showUnderstood(x); else say(x, who);
     });
     if (obj.halted) { halt(); showTab("clin"); return; }
     var seen = (obj.tongue || []).concat(obj.pulse || []).map(function (id) { return E.featById[id].label_he; });
-    say("הראיון לדוגמה הסתיים." + (seen.length ? " המטפל/ת סימן/ה בבדיקה: " + seen.join(", ") + "." : " לשון ודופק לא הוזנו."));
+    say("הראיון לדוגמה הסתיים." + (seen.length ? " בבדיקה סומנו: " + seen.join(", ") + "." : " לשון ודופק לא הוזנו."));
     objective = { tongue: obj.tongue, pulse: obj.pulse };
     step = "done";
     showTab("clin");
@@ -519,7 +680,7 @@
       recordId = rid;
       step = state.halted ? "halted" : "done";
       (state.transcript || []).forEach(function (t) { say(t.text, t.role === "patient" ? "pt" : "sys"); });
-      if (state.halted) say(kb.safety.emergency_template_he, "alert");
+      if (state.halted) emergency();
       showTab("clin");
     },
     closeRecord: function () { recordId = null; start(); renderClinician(); },
@@ -531,6 +692,7 @@
     }
   };
 
+  document.body.classList.toggle("dev", DEV);
   start();
   renderClinician();
 })();

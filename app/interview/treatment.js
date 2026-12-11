@@ -96,18 +96,32 @@
       return !NO_PRESSURE.test(tx.points[id].loc || "");
     }
 
-    // A first plan from the suggestions. With a reported pregnancy every item a pregnancy rule names
-    // starts unselected; with an unconfirmed status, the contraindicated ones. The clinician can add them back.
+    // A first plan from the suggestions. With a reported or unconfirmed pregnancy every item a pregnancy
+    // rule names starts unselected, and so does a base formula that holds such an herb. The clinician
+    // can add them back (a formula only with a stated reason, see formulaBlocked in the UI).
+    function pregnancyOf(patient) {
+      var P = typeof window !== "undefined" && window.TCMEngine && window.TCMEngine.pregnancyFor;
+      return P ? P(patient) : (patient && patient.pregnancy) || "no";
+    }
     function blockedFor(patient, id) {
-      var pregnancy = patient && patient.pregnancy;
-      return pregnancyRisk(id).some(function (r) {
-        return pregnancy === "yes" || (pregnancy === "unknown" && r.sev === "contraindicated");
+      var pregnancy = pregnancyOf(patient);
+      return (pregnancy === "yes" || pregnancy === "unknown") && pregnancyRisk(id).length > 0;
+    }
+    // The herbs of a formula that a pregnancy rule names, when pregnancy is reported or unconfirmed.
+    function formulaPregnancyHerbs(patient, formulaId) {
+      var f = tx.formulas[formulaId];
+      if (!f) return [];
+      var out = [];
+      f.comp.forEach(function (c) {
+        if (c.h && out.indexOf(c.h) === -1 && pregnancyRisk(c.h).some(function (r) { return r.sev === "contraindicated"; }) && blockedFor(patient, c.h)) out.push(c.h);
       });
+      return out;
     }
 
     function newPlan(patternIds, sugg, patient) {
       function blocked(id) { return blockedFor(patient, id); }
-      var formula = sugg.formulas[0] ? sugg.formulas[0].id : null;
+      var safe = sugg.formulas.filter(function (s) { return !formulaPregnancyHerbs(patient, s.id).length; })[0];
+      var formula = safe ? safe.id : null;
       var plan = {
         patterns: patternIds.slice(),
         principle_he: "",
@@ -139,7 +153,7 @@
     // Safety check of a plan. Each issue: {sev: red|amber|info, he, ids, rule, src}.
     function checkSafety(plan, patient, constraints) {
       var out = [];
-      var pregnancy = (patient && patient.pregnancy) || "na";
+      var pregnancy = pregnancyOf(patient);
       var herbIds = plan.herbs.map(function (h) { return h.id; });
       var pointIds = plan.points.map(function (p) { return p.id; });
       var pressIds = plan.shiatsu.map(function (p) { return p.id; });
@@ -155,7 +169,6 @@
         all.forEach(function (id) {
           pregnancyRisk(id).forEach(function (r) {
             var sev = r.sev === "contraindicated" ? "red" : "amber";
-            if (pregnancy === "unknown") sev = "amber";
             push({ sev: sev, ids: [id], rule: r.id, src: r.src, note: r.note,
                    he: (pregnancy === "yes" ? "היריון: " : "סטטוס היריון לא אושר: ") + label(id) +
                        (r.sev === "contraindicated" ? " אסור בהיריון לפי המקור" : " דורש זהירות בהיריון לפי המקור") });
@@ -313,7 +326,7 @@
     }
 
     return { suggest: suggest, newPlan: newPlan, setFormula: setFormula, checkSafety: checkSafety, series: series, region: region,
-             pregnancyRisk: pregnancyRisk, shiatsuAllowed: shiatsuAllowed, label: label, tx: tx, REGIONS: REGIONS };
+             pregnancyRisk: pregnancyRisk, formulaPregnancyHerbs: formulaPregnancyHerbs, pregnancyOf: pregnancyOf, shiatsuAllowed: shiatsuAllowed, label: label, tx: tx, REGIONS: REGIONS };
   }
 
   var api = { createTreatment: createTreatment };
@@ -412,11 +425,11 @@
     ]);
   }
 
-  function zh(text) { return el("span", { class: "zh", lang: "zh", text: text }); }
+  function zh(text) { return el("bdi", { class: "zh", lang: "zh", text: text }); }
 
   function srcLink(ref, q) {
     var s = I.source(ref, q);
-    return s ? el("a", { class: "srclink", href: s.url, target: "_blank", rel: "noopener", title: s.he + " · " + ref, text: "מקור" }) : null;
+    return s ? el("a", { class: "srclink", href: s.url, target: "_blank", rel: "noopener", title: s.he + " · " + ref, "aria-label": "מקור: " + s.he, text: "מקור" }) : null;
   }
 
   // A quote from a Chinese source: the Hebrew translation, the original, and a link that opens the
@@ -424,7 +437,9 @@
   function quote(text, ref, who, parts) {
     var heText = parts ? parts.map(I.heOr).join("; ") : I.heOr(text);
     var han = /[\u4e00-\u9fff]/.test(text);
-    return el("span", { class: "q" }, [who ? who + ": " : "", "“" + heText + "” ", han ? zh(text) : null, " ", srcLink(ref, han ? (parts ? parts[0] : text) : null)]);
+    // the quoted text sits in its own bidi island, so English or Chinese inside Hebrew keeps its order
+    // and the quotation marks stay on the right sides
+    return el("span", { class: "q" }, [who ? who + ": " : "", el("bdi", { dir: "auto" }, ["“", el("bdi", { dir: "auto", text: heText }), "”"]), " ", han ? zh(text) : null, " ", srcLink(ref, han ? (parts ? parts[0] : text) : null)]);
   }
 
   function findingNames(list) {
@@ -667,10 +682,27 @@
     var shown = issues.filter(function (i) { return i.sev !== "info" || !/^DOSE|^ACUATLAS/.test(i.rule); });
     var cautions = issues.filter(function (i) { return /^ACUATLAS/.test(i.rule); });
     var doses = issues.filter(function (i) { return /^DOSE/.test(i.rule); });
-    var preg = ctx.state.patient.pregnancy;
+    var preg = T.pregnancyOf(ctx.state.patient);
+    // Missing age, sex, pregnancy status or medications: the check ran on part of the data, so it must
+    // not read as a clean bill. The link opens the patient details in the summary to complete them.
+    var gaps = root.TCMEngine && root.TCMEngine.missingSafetyData ? root.TCMEngine.missingSafetyData(ctx.state.patient) : [];
+    if (gaps.length) {
+      var names = gaps.map(function (g) { return root.TCMEngine.GAP_HE[g]; });
+      p.appendChild(el("div", { class: "flag amber partial", role: "status" }, [
+        el("b", { text: "הבדיקה חלקית: " + (names.length > 1 ? "חסרים " : "חסר ") + names.slice(0, -1).join(", ") + (names.length > 1 ? " ו" : "") + names[names.length - 1] + ". " }),
+        gaps.indexOf("pregnancy") !== -1 ? "כל עוד סטטוס ההיריון לא אושר, הבדיקה מתייחסת אליו כהיריון. " : "",
+        gaps.indexOf("medications") !== -1 ? "שאלת התרופות לא נענתה, וזה לא אותו דבר כמו 'אין תרופות'. " : "",
+        el("a", { href: "#pt-details", text: "להשלמת הפרטים", onclick: function (e) {
+          e.preventDefault();
+          var t = document.getElementById("pt-details");
+          if (t) { t.open = true; t.scrollIntoView({ behavior: "smooth", block: "center" }); var f = t.querySelector("input"); if (f) f.focus({ preventScroll: true }); }
+        } })]));
+    }
     p.appendChild(el("p", { class: "hint", text: "נבדק מול " + tx.safety.length + " כללי הבטיחות שבמאגר (היריון, שמונה-עשר הניגודים ותשע-עשרה הרתיעות בין צמחים, צמחים רעילים, נקודות אסורות לדיקור או למוקסה), מול רשימת התרופות, מול אזהרות הדיקור של AcuAtlas ומול מאמרים ב-PubMed על הצמחים שבמרשם." +
-      (preg === "yes" ? " המטופלת דיווחה על היריון אפשרי." : preg === "unknown" ? " סטטוס ההיריון לא אושר, ולכן כל פריט שאסור בהיריון מסומן." : "") }));
-    if (!shown.length) p.appendChild(el("div", { class: "flag info", text: "לא נמצאה התנגשות עם כללי הבטיחות שבמאגר." }));
+      (preg === "yes" ? " המטופלת דיווחה על היריון אפשרי." : preg === "unknown" ? " סטטוס ההיריון לא אושר, ולכן כל פריט שאסור או דורש זהירות בהיריון מסומן כמו בהיריון." : "") }));
+    if (!shown.length) p.appendChild(el("div", { class: "flag " + (gaps.length ? "amber" : "info"), text: gaps.length
+      ? "בנתונים שיש, לא נמצאה התנגשות עם כללי הבטיחות שבמאגר. זה לא אישור: חסרים נתונים."
+      : "לא נמצאה התנגשות עם כללי הבטיחות שבמאגר." }));
     shown.forEach(function (i) {
       p.appendChild(el("div", { class: "flag " + i.sev, title: i.rule, id: "warn-" + issues.indexOf(i) }, [i.he,
         i.note ? el("span", { class: "en", text: " · " + I.heOr(i.note) }) : null,
@@ -710,7 +742,7 @@
     var actions = [].concat.apply([], from.map(function (f) { return f.actions; }));
     var finds = [].concat.apply([], from.map(function (f) { return f.findings; }));
     var why = [];
-    if (actions.length) why.push(el("div", {}, ["פעולה (AcuAtlas): ", el("span", { class: "en", text: actions.filter(function (x, i) { return actions.indexOf(x) === i; }).join("; ") })]));
+    if (actions.length) why.push(el("div", {}, ["פעולה (AcuAtlas): ", el("bdi", { class: "en", dir: "ltr", text: actions.filter(function (x, i) { return actions.indexOf(x) === i; }).join("; ") })]));
     if (finds.length) why.push(el("div", {}, ["ממצאי התבנית בהתוויות: " + findingNames(finds.filter(function (x, i) { return finds.indexOf(x) === i; }))]));
     if (s.patient && s.patient.length) {
       var seenQ = {};
@@ -822,16 +854,50 @@
     var p = el("div", { class: "panel" }, [el("h3", { text: "מרשם צמחים" }),
       el("p", { class: "hint", text: "מרשמי הבסיס הם משאנג האן לון (傷寒論), מג'ין גוויי יאו לואה (金匱要略) ומיי פאנג ג'י ג'יה (醫方集解, 1682), 469 מרשמים במאגר. בתעתיק של יי פאנג ג'י ג'יה רשימות רכיבים רבות קטועות, ולכן ההרכב שמוצג עלול להיות חלקי; השוו למקור. המינון המקורי מוצג לעיון; המינון בגרם נקבע על ידך." })]);
     var fr = el("div", { class: "checks" });
+    var patient = ctx.state.patient;
     function formulaOption(id, s) {
       var f = tx.formulas[id];
-      return el("label", { class: "opt" }, [
-        el("input", { type: "radio", name: "tx-formula", checked: plan.formula_id === id, onchange: function () { T.setFormula(plan, id); touch(); } }),
-        I.heOr(f.zh) + " ", zh(f.zh + " " + f.py), s ? el("span", { class: "id", text: " · " + s.score.toFixed(1) }) : null, approvedMark(s)
+      var risky = T.formulaPregnancyHerbs(patient, id);
+      return el("label", { class: "opt" + (risky.length ? " risky" : "") }, [
+        el("input", { type: "radio", name: "tx-formula", checked: plan.formula_id === id, onchange: function (e) {
+          if (risky.length) return askOverride(e.target, id, risky);
+          plan.formula_override = null;
+          T.setFormula(plan, id); touch();
+        } }),
+        I.heOr(f.zh) + " ", zh(f.zh + " " + f.py), s ? el("span", { class: "id", text: " · " + s.score.toFixed(1) }) : null, approvedMark(s),
+        risky.length ? el("span", { class: "risk-tag", text: " · מכיל צמח אסור בהיריון: " + risky.map(T.label).join(", ") }) : null
       ]);
     }
-    plan.sugg.formulas.forEach(function (s) { fr.appendChild(formulaOption(s.id, s)); });
+    // A formula with an herb that is contraindicated in pregnancy (reported or unconfirmed) is never
+    // picked by default and sits at the end of the list; choosing it asks for a reason that is saved.
+    function askOverride(input, id, risky) {
+      input.checked = false;
+      var old = fr.querySelector(".override");
+      if (old) old.remove();
+      var reason = el("input", { type: "text", class: "override-reason", placeholder: "סיבה (נשמרת בתכנית)", "aria-label": "סיבה לבחירת המרשם" });
+      var ok = el("button", { class: "btn", type: "button", text: "בחירה בכל זאת", disabled: "" });
+      var cancel = el("button", { class: "btn no", type: "button", text: "ביטול" });
+      reason.addEventListener("input", function () { if (reason.value.trim()) ok.removeAttribute("disabled"); else ok.setAttribute("disabled", ""); });
+      ok.addEventListener("click", function () {
+        plan.formula_override = { formula_id: id, herbs: risky.slice(), reason_he: reason.value.trim(), at: new Date().toISOString() };
+        T.setFormula(plan, id); touch();
+      });
+      cancel.addEventListener("click", function () { box.remove(); });
+      var box = el("div", { class: "flag red override", role: "alertdialog" }, [
+        el("b", { text: "המרשם מכיל צמח אסור בהיריון לפי המקור (" + risky.map(T.label).join(", ") + ")." }),
+        " " + (T.pregnancyOf(patient) === "yes" ? "המטופלת דיווחה על היריון אפשרי." : "סטטוס ההיריון לא אושר, ולכן הוא נבדק כמו היריון.") + " כדי לבחור בו בכל זאת, כתבו סיבה.",
+        el("div", { class: "row" }, [reason, ok, cancel])]);
+      input.closest("label").after(box);
+      reason.focus();
+    }
+    var ordered = plan.sugg.formulas.filter(function (s) { return !T.formulaPregnancyHerbs(patient, s.id).length; })
+      .concat(plan.sugg.formulas.filter(function (s) { return T.formulaPregnancyHerbs(patient, s.id).length; }));
+    ordered.forEach(function (s) { fr.appendChild(formulaOption(s.id, s)); });
     if (plan.formula_id && !plan.sugg.formulas.some(function (s) { return s.id === plan.formula_id; })) fr.appendChild(formulaOption(plan.formula_id));
-    fr.appendChild(el("label", { class: "opt" }, [el("input", { type: "radio", name: "tx-formula", checked: !plan.formula_id, onchange: function () { T.setFormula(plan, null); touch(); } }), "בלי מרשם בסיס"]));
+    fr.appendChild(el("label", { class: "opt" }, [el("input", { type: "radio", name: "tx-formula", checked: !plan.formula_id, onchange: function () { plan.formula_override = null; T.setFormula(plan, null); touch(); } }), "בלי מרשם בסיס"]));
+    if (plan.formula_override && plan.formula_override.formula_id === plan.formula_id) {
+      fr.appendChild(el("div", { class: "flag amber" }, ["נבחר למרות צמח אסור בהיריון. הסיבה שנרשמה: ", el("bdi", { text: plan.formula_override.reason_he })]));
+    }
     p.appendChild(fr);
     if (!plan.sugg.formulas.length) p.appendChild(el("p", { class: "empty", text: "לא נמצא במאגר מרשם קלאסי שמתאים לתבנית הזו. אפשר לבנות מרשם מהצמחים המוצעים למטה." }));
 
@@ -913,7 +979,8 @@
       },
       acupuncture: plan.points.map(function (p) { return { point_id: p.id, technique: p.technique, moxa: p.moxa, note_he: p.note, origin: p.origin }; }),
       herbal: {
-        base_formula: plan.formula_id ? { formula_id: plan.formula_id, zh: tx.formulas[plan.formula_id].zh, he: I.he(tx.formulas[plan.formula_id].zh) || null, source: tx.formulas[plan.formula_id].src } : null,
+        base_formula: plan.formula_id ? { formula_id: plan.formula_id, zh: tx.formulas[plan.formula_id].zh, he: I.he(tx.formulas[plan.formula_id].zh) || null, source: tx.formulas[plan.formula_id].src,
+          pregnancy_override: plan.formula_override && plan.formula_override.formula_id === plan.formula_id ? plan.formula_override : null } : null,
         herbs: plan.herbs.map(function (h) { return { herb_id: h.id, zh: (tx.herbs[h.id] || {}).zh, he: I.he((tx.herbs[h.id] || {}).zh) || null, dose_original: h.dose_original || null, dose_g: h.dose_g === "" ? null : h.dose_g, note_he: h.note, origin: h.origin }; })
       },
       shiatsu: plan.shiatsu.map(function (p) { return { point_id: p.id, note_he: p.note, origin: p.origin }; }),

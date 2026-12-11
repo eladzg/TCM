@@ -77,7 +77,7 @@
     }
 
     function sexAllows(f, state) {
-      return !f.sex || !state.patient.sex || f.sex === state.patient.sex;
+      return !f.sex || state.patient.sex !== "F" && state.patient.sex !== "M" || f.sex === state.patient.sex;
     }
 
     function setAnswer(state, featureId, value, source, quote) {
@@ -156,8 +156,12 @@
       return { halted: false, findings: findings, flags: redFlags };
     }
 
-    function ingestMedications(state, text) {
+    // status: "listed" (the patient wrote something), "none" (said explicitly they take nothing) or
+    // "unanswered" (skipped). Older callers pass text only; empty text then counts as unanswered.
+    function ingestMedications(state, text, status) {
+      text = text || "";
       state.patient.medications = text;
+      state.patient.medications_status = status || (text.trim() ? (/^(אין|לא|כלום)[\s.!]*$/.test(text.trim()) ? "none" : "listed") : "unanswered");
       var norm = normalize(text);
       kb.safety.constraint_terms.forEach(function (rule) {
         rule.terms.forEach(function (term) {
@@ -285,16 +289,24 @@
                  message_en: f.gloss_en, verbatim_he: f.verbatim_he, related_ids: [] };
       });
       var p = state.patient;
-      if (p.sex === "F" && p.age >= 12 && p.age <= 55 && (!p.pregnancy || p.pregnancy === "unknown")) {
+      if (pregnancyUnconfirmed(p)) {
         flags.push({ code: "PREGNANCY_STATUS_UNKNOWN", severity: "red",
-                     message_en: "Woman aged " + p.age + "; pregnancy status not confirmed.", related_ids: ["safety.pregnancy_status"] });
+                     message_en: (p.sex === "F" ? "Woman" : "Sex not stated") + (p.age ? " aged " + p.age : ", age not stated") +
+                       "; pregnancy status not confirmed. Treated as possible pregnancy in the safety check.", related_ids: ["safety.pregnancy_status"] });
       }
+      var gaps = missingSafetyData(p);
+      gaps.filter(function (g) { return g !== "pregnancy"; }).forEach(function (g) {
+        flags.push({ code: g === "medications" ? "MEDICATIONS_UNANSWERED" : g === "age" ? "AGE_MISSING" : "SEX_MISSING", severity: "amber",
+                     message_en: g === "medications" ? "Medications question not answered (not the same as no medications)." : (g === "age" ? "Age" : "Sex") + " not stated.",
+                     related_ids: ["safety." + g] });
+      });
       if (p.pregnancy === "yes") {
         flags.push({ code: "PREGNANCY", severity: "red", message_en: "Patient reports pregnancy.", related_ids: ["safety.pregnancy_status"] });
       }
       if (!state.tongueObserved || !state.pulseObserved) {
-        flags.push({ code: "OBJECTIVE_FINDINGS_MISSING", severity: "amber",
-                     message_en: "Tongue or pulse not entered; confidence is capped at moderate.", related_ids: [] });
+        var notSeen = [!state.tongueObserved ? "tongue" : null, !state.pulseObserved ? "pulse" : null].filter(Boolean);
+        flags.push({ code: "OBJECTIVE_FINDINGS_MISSING", severity: "amber", missing: notSeen,
+                     message_en: notSeen.join(" and ") + " not entered; confidence is capped at moderate.", related_ids: [] });
       }
       flags.push({ code: "PLACEHOLDER_WEIGHTS", severity: "info",
                    message_en: "Pattern-feature links were derived automatically from WHO 2022 and GB/T 16751.2 text. Patterns with enough TCM-SD hospital records carry draft weights computed from those records; all others carry the same placeholder weight. Ranking is a proposal only.", related_ids: [] });
@@ -336,11 +348,12 @@
         kb_version: kb.kb_version,
         created_at: meta.created_at || new Date().toISOString(),
         status: "draft_for_clinician",
-        patient: { age: p.age || null, sex: p.sex || null, pregnancy: p.pregnancy || null, medications_he: p.medications || null },
+        patient: { age: p.age || null, sex: p.sex || null, pregnancy: p.pregnancy || null, medications_he: p.medications || null,
+                   medications_status: p.medications_status || (p.medications ? "listed" : "unanswered") },
         data_completeness: {
           tongue_observed: state.tongueObserved,
           pulse_observed: state.pulseObserved,
-          unanswered_key_slots: flags.some(function (f) { return f.code === "PREGNANCY_STATUS_UNKNOWN"; }) ? ["safety.pregnancy_status"] : []
+          unanswered_key_slots: gaps.map(function (g) { return g === "pregnancy" ? "safety.pregnancy_status" : "safety." + g; })
         },
         eight_principles: {
           interior_exterior: principle(yesFeatures, "interior", "exterior", ["interior", "exterior"]),
@@ -363,11 +376,11 @@
       var text = "הממצאים תואמים בעיקר את התבנית " + (first.names.he || first.names.en) + " (" + first.names.zh + "): " +
         labels.slice(0, 6).join(", ") + ".";
       if (differential[1]) text += " חלופה: " + (differential[1].names.he || differential[1].names.en) + ".";
-      var missing = flags.filter(function (f) { return f.code === "OBJECTIVE_FINDINGS_MISSING" || f.code === "PREGNANCY_STATUS_UNKNOWN"; });
-      if (missing.length) text += " חסר: " + missing.map(function (f) {
-        return f.code === "PREGNANCY_STATUS_UNKNOWN" ? "סטטוס היריון" : "לשון/דופק";
-      }).join(", ") + ".";
-      return text + " זו הצעה לשיקול המטפל/ת, על בסיס משקלות טיוטה שטרם אושרו.";
+      var missing = missingSafetyData(state.patient).map(function (g) { return GAP_HE[g]; });
+      if (!state.tongueObserved) missing.push("לשון");
+      if (!state.pulseObserved) missing.push("דופק");
+      if (missing.length) text += " חסר: " + missing.join(", ") + ".";
+      return text + " זו הצעה לשיקול המטפל, על בסיס משקלות טיוטה שטרם אושרו.";
     }
 
     return {
@@ -376,6 +389,7 @@
       screenText: screenText,
       ingestText: ingestText,
       ingestMedications: ingestMedications,
+      missingSafetyData: missingSafetyData,
       redFlagAnswer: redFlagAnswer,
       setAnswer: setAnswer,
       setObjective: setObjective,
@@ -389,7 +403,31 @@
     };
   }
 
-  var api = { createEngine: createEngine, normalize: normalize };
+  // Safety data the treatment check depends on. "pregnancy" is listed when a woman (or a patient
+  // whose sex is not stated) of child-bearing age, or of unstated age, has not answered yes or no.
+  var GAP_HE = { age: "גיל", sex: "מין", pregnancy: "סטטוס היריון", medications: "תרופות" };
+  function pregnancyUnconfirmed(p) { return pregnancyFor(p) === "unknown"; }
+  function missingSafetyData(p) {
+    var out = [];
+    if (!p.age) out.push("age");
+    if (p.sex !== "F" && p.sex !== "M") out.push("sex");
+    if (pregnancyUnconfirmed(p)) out.push("pregnancy");
+    var ms = p.medications_status || (p.medications ? "listed" : "unanswered");
+    if (ms === "unanswered") out.push("medications");
+    return out;
+  }
+
+  // "yes", "unknown" or "no" for the safety check. An unconfirmed status ("not sure", not asked, sex or
+  // age not stated) is "unknown", and the treatment check treats it like "yes".
+  function pregnancyFor(p) {
+    p = p || {};
+    if (p.pregnancy === "yes") return "yes";
+    if (p.sex === "M" || p.pregnancy === "no" || p.pregnancy === "na") return "no";
+    if (p.age && (p.age < 12 || p.age > 55)) return "no";
+    return "unknown";
+  }
+
+  var api = { createEngine: createEngine, normalize: normalize, pregnancyFor: pregnancyFor, missingSafetyData: missingSafetyData, GAP_HE: GAP_HE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.TCMEngine = api;
 })(typeof window !== "undefined" ? window : this);

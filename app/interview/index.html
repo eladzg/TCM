@@ -407,6 +407,29 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
   .intro-stats { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .intro, .im, .intro-rings i, .intro-lines line { transition: none; } .intro-rings i.on { animation: none; } }
+/* usability fixes (2026-12): equal answer buttons, quiet end link, confirm box, tel link, partial safety, risky formula */
+.answers.equal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.answers.equal .btn { min-width: 0; }
+.aside-row { display: flex; justify-content: flex-end; }
+.linkbtn { font: inherit; font-size: .85rem; background: none; border: 0; padding: 4px 2px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkbtn:hover { color: var(--ink); }
+.confirm-end { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--amber-soft, rgba(200,150,50,.12)); }
+.msg.alert a.tel { color: inherit; font-weight: 800; font-size: 1.15em; text-decoration: underline; }
+.hint:empty { display: none; }
+.flag.partial a { color: inherit; font-weight: 600; }
+label.opt.risky { opacity: .8; }
+.risk-tag { color: var(--cinnabar); font-size: .85em; }
+.override-reason { flex: 1; min-width: 12em; font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.flag-title { font-weight: 600; }
+.flag .flag-icon { display: inline-block; width: 1.4em; text-align: center; }
+.halt-view { display: grid; gap: 12px; }
+body:not(.dev) .devonly { display: none !important; }
+/* (7) foreign text inside Hebrew: each English or Chinese run is its own bidi island */
+.en { unicode-bidi: isolate; }
+span.en, bdi.en { direction: ltr; }
+.zh, [lang="zh"], [lang="en"] { unicode-bidi: isolate; }
+.src { unicode-bidi: plaintext; }
+a.srclink::after { content: "\00a0↗"; }
 </style>
 </head>
 <body>
@@ -460,8 +483,8 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
     </div>
     <div class="row">
       <button class="btn" id="voice-start" type="button" hidden>שיחה קולית</button>
-      <select id="demo-case" aria-label="מקרה לדוגמה"></select>
-      <button class="btn ghost" id="demo" type="button">מילוי מקרה לדוגמה</button>
+      <select id="demo-case" class="devonly" aria-label="מקרה לדוגמה"></select>
+      <button class="btn ghost devonly" id="demo" type="button">מילוי מקרה לדוגמה</button>
       <button class="theme-btn" id="theme-toggle" type="button" aria-pressed="false">מצב בהיר</button>
     </div>
   </header>
