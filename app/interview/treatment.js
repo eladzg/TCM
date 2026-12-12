@@ -881,7 +881,7 @@
   // A suggestion the clinician approved in the clinic server's approval tab (build_treatment.py marks it `ok`).
   function approvedMark(s) {
     var ok = s === true || !!(s && s.from && s.from.some(function (f) { return f.ok; }));
-    return ok ? el("span", { class: "approved", title: "אושר במסך האישור הקליני", text: "✓ מאושר" }) : null;
+    return ok ? el("span", { class: "approved", title: "אושר במסך תבניות טיפול וכללים קליניים", text: "✓ מאושר" }) : null;
   }
 
   function pointRow(s, list, kind, issues) {
