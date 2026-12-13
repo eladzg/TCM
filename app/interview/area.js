@@ -40,7 +40,6 @@
   var SUB_ADMIN = "ניהול הקליניקה: היום בקליניקה, יומן ושעות פעילות, מטופלים ותיקים, תשלומים, הודעות והגדרות, ותבניות הטיפול והכללים הקליניים של המאגר.";
 
   function set(a) {
-    if (area === a && body.classList.contains("area-" + a)) return;
     area = a;
     body.classList.toggle("area-admin", a === "admin");
     body.classList.toggle("area-care", a === "care");
@@ -65,14 +64,18 @@
       b.style.order = String(a === "admin" ? ADMIN[b.id] : CARE[b.id]);
       if (!b.dataset.area) {
         b.dataset.area = a;
-        b.addEventListener("click", function () { last[a] = b.id; set(a); });
+        b.addEventListener("click", function () {
+          // several scripts own tabs and each clears only its own, so the clicked tab clears the rest
+          Array.prototype.forEach.call(nav.querySelectorAll("button[role=tab]"), function (o) { if (o !== b && o.getAttribute("aria-selected") === "true") o.setAttribute("aria-selected", "false"); });
+          last[a] = b.id; set(a);
+        });
       }
     });
     sw.hidden = !any;                 // without the clinic server there is only the treatment area
     if (!any) set("care");
     // whichever tab is selected decides the area (e.g. after a link from the opening screen)
-    var cur = nav.querySelector("button[aria-selected=true]");
-    if (cur && areaOf(cur.id)) set(areaOf(cur.id));
+    var sel = nav.querySelectorAll("button[aria-selected=true]");
+    if (sel.length === 1 && areaOf(sel[0].id)) set(areaOf(sel[0].id));
   }
   new MutationObserver(sort).observe(nav, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
   set("care");
