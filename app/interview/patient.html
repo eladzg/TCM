@@ -84,6 +84,46 @@ h1 { font-weight: 300; font-size: clamp(1.6rem, 5vw, 2.1rem); line-height: 1.15;
 label.opt { border-radius: 999px; padding: 8px 14px; min-height: 44px; background: var(--surface-2); }
 input[type="number"], textarea { background: var(--surface-2); border-radius: 12px; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline-color: var(--jade); }
+/* usability fixes (2026-12): equal answer buttons, quiet end link, confirm box, tel link, partial safety, risky formula */
+.answers.equal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.answers.equal .btn { min-width: 0; }
+.aside-row { display: flex; justify-content: flex-end; }
+.linkbtn { font: inherit; font-size: .85rem; background: none; border: 0; padding: 4px 2px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkbtn:hover { color: var(--ink); }
+.confirm-end { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--amber-soft, rgba(200,150,50,.12)); }
+.msg.alert a.tel { color: inherit; font-weight: 800; font-size: 1.15em; text-decoration: underline; }
+.hint:empty { display: none; }
+.flag.partial a { color: inherit; font-weight: 600; }
+label.opt.risky { opacity: .8; }
+.risk-tag { color: var(--cinnabar); font-size: .85em; }
+.override-reason { flex: 1; min-width: 12em; font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.flag-title { font-weight: 600; }
+.flag .flag-icon { display: inline-block; width: 1.4em; text-align: center; }
+.halt-view { display: grid; gap: 12px; }
+body:not(.dev) .devonly { display: none !important; }
+/* (2.2, 2.4, 3) back link, journey bar, answer review, device hand-off lock */
+.aside-row { justify-content: space-between; align-items: center; gap: 8px; }
+.aside-row:has(> :only-child.end-link) { justify-content: flex-end; }
+.journey { position: sticky; top: 0; z-index: 3; display: grid; gap: 6px; padding: 8px 4px 10px; margin-bottom: 8px; background: linear-gradient(var(--bg, #15140e) 70%, transparent); }
+.journey ol { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 4px; font-size: .78rem; color: var(--muted); }
+.journey li.now { color: var(--ink); font-weight: 600; }
+.journey li.done { color: var(--jade); }
+.journey-bar { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.journey-bar i { display: block; height: 100%; background: var(--jade); transition: width .3s; }
+.review summary { cursor: pointer; font-weight: 600; }
+.review-list { display: grid; gap: 6px; margin-top: 8px; }
+.review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.mini[aria-pressed="true"] { background: var(--jade); color: var(--jade-ink, var(--surface)); border-color: var(--jade); }
+.lock-dlg { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 18px; max-width: 26rem; }
+.lock-dlg::backdrop { background: rgba(0,0,0,.55); }
+.lock-dlg form { display: grid; gap: 10px; }
+.lock-dlg input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper, transparent); color: var(--ink); width: 9em; }
+.unlock-link { display: block; margin: 24px auto 0; }
+body.locked header.top .row, body.locked nav.tabs, body.locked #intro, body.locked .rail, body.locked .devonly { display: none !important; }
+body.locked header.top .brand { pointer-events: none; }
+body.locked #view-patient { display: block !important; }
+body.locked section:not(#view-patient):not(#intro) { display: none !important; }
+.chip-x { margin-inline-start: 6px; background: none; border: 0; color: inherit; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 2px; }
 </style>
 </head>
 <body>

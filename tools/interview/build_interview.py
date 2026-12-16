@@ -347,6 +347,7 @@ def build_data():
     apply_record_stats(links, features)
     out_syndromes = []
     for syn in syndromes:
+        sex = pattern_sex(syn)
         gb_only = bool(gb_code(syn))
         out_syndromes.append({
             "id": syn["syndrome_id"],
@@ -365,6 +366,7 @@ def build_data():
             "status": syn.get("status", "draft"),
             "links": links[syn["syndrome_id"]],
             **({"prior": GB_ONLY_PRIOR} if gb_only else {}),
+            **({"sex": sex} if sex else {}),
         })
     out_features = [{k: v for k, v in f.items() if k not in ("en", "zh")} for f in features]
     decisions, head = approvals.load_export(DECISIONS)
@@ -382,6 +384,23 @@ def build_data():
     }
 
 
+# Patterns that only fit one sex, read from the Chinese name (usability review 1.5): the essence
+# chamber (精室) and the testes (睾) are male; the uterus (胞宫, 蕴胞/阻胞 but not 胞睑, the eyelid),
+# the Chong and Ren vessels (冲任) and harm to the fetus (伤胎) are female, as is the uterus category.
+# Structural tags for filtering, not clinical weights; the engine leaves them out for the other sex.
+MALE_ONLY = re.compile(r"精室|睾")
+FEMALE_ONLY = re.compile(r"胞宫|胞宮|蕴胞|蘊胞|阻胞证|冲任|衝任|伤胎|傷胎")
+
+
+def pattern_sex(syn):
+    zh = syn.get("name_zh", "")
+    if MALE_ONLY.search(zh):
+        return "M"
+    if FEMALE_ONLY.search(zh) or syn["syndrome_id"].startswith("SYN.UT."):
+        return "F"
+    return None
+
+
 def write_js(data, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -395,8 +414,8 @@ def write_standalone(path, keep_document=False):
     By default the document skeleton is dropped for the artifact host; keep_document keeps it, for
     a file opened directly or served from GitHub Pages."""
     html = (APP / "index.html").read_text(encoding="utf-8")
-    scripts = [("kb.js", ""), ("he_dict.js", ""), ("i18n.js", ""), ("engine.js", ""), ("demo_cases.js", ""), ("treatment_kb.js", ""), ("body_map.js", ""), ("points3d.js", ""), ("treatment.js", ""), ("app.js", ""), ("records.js", ""), ("approvals.js", ""), ("voice_config.js", ""),
-               ("voice_flow.js", ""), ("voice_ui.js", ' type="module"'), ("design.js", ""), ("hero_points.js", ""), ("companion.js", ""), ("intro.js", ""), ("hero3d.js", ' type="module"'), ("body3d.js", ' type="module"')]
+    scripts = [("kb.js", ""), ("he_dict.js", ""), ("i18n.js", ""), ("engine.js", ""), ("demo_cases.js", ""), ("treatment_kb.js", ""), ("body_map.js", ""), ("points3d.js", ""), ("fold.js", ""), ("treatment.js", ""), ("app.js", ""), ("demo_server.js", ""), ("records.js", ""), ("practice.js", ""), ("approvals.js", ""), ("voice_config.js", ""),
+               ("voice_flow.js", ""), ("voice_ui.js", ' type="module"'), ("area.js", ""), ("design.js", ""), ("hero_points.js", ""), ("companion.js", ""), ("intro.js", ""), ("hero3d.js", ' type="module"'), ("body3d.js", ' type="module"')]
     for name, attrs in scripts:
         tag = f'<script{attrs} src="{name}"></script>'
         if tag not in html:
@@ -416,6 +435,28 @@ def write_standalone(path, keep_document=False):
                       "", html, flags=re.I)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(html, encoding="utf-8")
+
+
+def write_patient_pages(folder):
+    """The patient pages for GitHub Pages (docs/app/), each one self-contained. There is no clinic server
+    there, so patient_demo.js answers demo links ("demo-…") in the browser and says nothing is sent."""
+    from server import forms_he  # standard library only
+    demo_forms = json.dumps({"forms": forms_he.FORMS, "mymop": forms_he.MYMOP}, ensure_ascii=False).replace("</", "<\\/")
+    pages = {"patient.html": ["patient.js", "kb.js", "engine.js", "app.js"], "forms.html": ["forms.js"]}
+    folder.mkdir(parents=True, exist_ok=True)
+    for page, names in pages.items():
+        html = (APP / page).read_text(encoding="utf-8")
+        for name in names:
+            tag = f'<script src="{name}"></script>'
+            if tag not in html:
+                raise SystemExit(f"{page} has no {tag}")
+            code = (APP / name).read_text(encoding="utf-8").replace("</script", "<\\/script")
+            html = html.replace(tag, f"<script>\n{code}\n</script>")
+        shim = (APP / "patient_demo.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
+        pre = f"<script>window.TCM_DEMO_FORMS = {demo_forms};</script>\n<script>\n{shim}\n</script>\n"
+        i = html.index("<script>\n", html.index('<div class="wrap"'))
+        html = html[:i] + pre + html[i:]
+        (folder / page).write_text(html, encoding="utf-8")
 
 
 def main(argv=None):
@@ -438,6 +479,7 @@ def main(argv=None):
         print(f"standalone -> {args.standalone}")
     if args.page:
         write_standalone(args.page, keep_document=True)
+        write_patient_pages(args.page.parent / "app")
         print(f"page -> {args.page}")
 
 

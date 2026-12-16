@@ -1,4 +1,4 @@
-// Clinical approval tab ("אישור קליני") of the clinic server (server/approvals.py).
+// Treatment patterns and clinical rules tab ("תבניות טיפול וכללים קליניים", formerly "אישור קליני") of the clinic server (server/approvals.py).
 // Every pattern, pattern-finding link and weight, lexicon wording, treatment suggestion and safety rule
 // the builds derive is a DRAFT. Here the clinician approves, edits a weight, rejects or adds, item by
 // item. Decisions collect locally until "חתימה ושמירה"; the server then appends them to a hash-chained
@@ -113,7 +113,7 @@
   // ---- install the tab ----
   function install() {
     var nav = document.querySelector("nav.tabs");
-    tab = el("button", { role: "tab", id: "tab-approvals", "aria-selected": "false", type: "button", text: "אישור קליני", onclick: show });
+    tab = el("button", { role: "tab", id: "tab-approvals", "aria-selected": "false", type: "button", text: "תבניות טיפול וכללים קליניים", onclick: show });
     nav.appendChild(tab);
     nav.addEventListener("click", function (e) {
       var b = e.target.closest("button");
@@ -200,7 +200,7 @@
       body.textContent = "";
       if (e.status === 401) {
         body.appendChild(el("div", { class: "panel" }, [
-          el("h2", { text: "אישור קליני" }),
+          el("h2", { text: "תבניות טיפול וכללים קליניים" }),
           el("p", { text: "צריך להתחבר כמטפל/ת כדי לאשר את מאגר הידע. ההחלטות נחתמות בשם המשתמש שלך." }),
           el("div", { class: "answers" }, [el("button", { class: "btn", type: "button", text: "לכניסה (לשונית תיקים)", onclick: function () { var t = document.getElementById("tab-records"); if (t) t.click(); } })])
         ]));
@@ -230,7 +230,7 @@
     var notBuilt = lastRows > (built.head_seq || 0);
     var head = el("div", { class: "panel" }, [
       el("div", { class: "row", style: "justify-content:space-between" }, [
-        el("h2", { text: "אישור קליני של מאגר הידע" }),
+        el("h2", { text: "תבניות טיפול וכללים קליניים" }),
         el("span", { class: "hint" }, ["מחובר/ת: " + me])
       ]),
       el("p", { class: "hint", text: "כל תבנית, קשר בין תבנית לממצא ומשקלו, נוסח שאלה, הצעת טיפול וכלל בטיחות נבנו אוטומטית ממקורות, והם טיוטה. כאן מאשרים, משנים משקל, דוחים או מוסיפים. ההחלטות נאספות עד \"חתימה ושמירה\", ואז נרשמות ביומן חתום בשמך שאי אפשר לשנות בדיעבד. קובצי המקור לא משתנים: הבנייה הבאה של ההתאמה ותכנית הטיפול קוראת את ההחלטות ומחילה אותן." }),

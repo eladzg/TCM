@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>יועץ קליני לרפואה סינית</title>
+<title>DOTS · יועץ קליני לרפואה סינית</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <script>try { if (localStorage.getItem("tcm-theme") === "light") document.documentElement.setAttribute("data-theme", "light"); } catch (e) {}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,7 +47,7 @@ body {
   padding-block: 0 56px;
 }
 .wrap { max-width: 780px; margin: 0 auto; display: grid; gap: 18px; transition: max-width .3s ease; }
-.wrap:has(#view-clin:not([hidden])), .wrap:has(#view-records:not([hidden])) { max-width: 1180px; }
+.wrap:has(#view-clin:not([hidden])), .wrap:has(#view-records:not([hidden])), .wrap:has(.pm-view:not([hidden])) { max-width: 1180px; }
 header.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-top: 22px; }
 .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .brand svg { flex: none; width: 44px; height: 44px; color: var(--jade); }
@@ -327,7 +327,7 @@ nav.tabs button[aria-selected="true"] { box-shadow: 0 0 0 4px color-mix(in srgb,
 .comp-cap a { color: inherit; pointer-events: auto; }
 @media (min-width: 1100px) {
   body:not(.intro-on) .wrap { margin-left: auto; margin-right: clamp(16px, 3vw, 72px); }
-  body:not(.intro-on) .wrap:has(#view-clin:not([hidden])), body:not(.intro-on) .wrap:has(#view-records:not([hidden])) { max-width: min(1180px, calc(100vw - 440px)); }
+  body:not(.intro-on) .wrap:has(#view-clin:not([hidden])), body:not(.intro-on) .wrap:has(#view-records:not([hidden])), body:not(.intro-on) .wrap:has(.pm-view:not([hidden])) { max-width: min(1180px, calc(100vw - 440px)); }
   .companion { pointer-events: auto;
     background: radial-gradient(28% 55% at var(--fig-x) 50%, color-mix(in srgb, var(--b3d-halo) 9%, transparent), transparent 85%); }
   .comp-fig { -webkit-mask-image: radial-gradient(40% 80% at var(--fig-x) 50%, #000 60%, transparent 100%); mask-image: radial-gradient(40% 80% at var(--fig-x) 50%, #000 60%, transparent 100%); }
@@ -360,6 +360,10 @@ body.intro-on .wrap > :not(#intro) { display: none; }
 .intro-head { position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
   padding: max(18px, env(safe-area-inset-top, 0px)) max(22px, 3vw) 0; pointer-events: none; }
 .intro-head > * { pointer-events: auto; }
+.intro-lead abbr, .name-tag abbr { text-decoration: none; border-bottom: 1px dotted currentColor; cursor: help; }
+.name-tag { display: block; font-size: .82rem; font-weight: 400; letter-spacing: 0; color: var(--muted); margin: .25rem 0 .35rem; }
+header.top h1 .name-tag { display: inline; margin: 0 .5rem 0 0; font-size: .8rem; vertical-align: middle; }
+.intro-title[lang="en"], header.top h1 [lang="en"] { letter-spacing: .18em; font-weight: 500; }
 .intro-title { font-weight: 300; font-size: clamp(1.6rem, 2.6vw, 2.5rem); line-height: 1.05; letter-spacing: -.015em; margin: 0; }
 .intro-lead { margin: 6px 0 0; color: var(--muted); font-size: .95rem; max-width: 34ch; }
 .intro-menu { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
@@ -403,6 +407,93 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
   .intro-stats { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .intro, .im, .intro-rings i, .intro-lines line { transition: none; } .intro-rings i.on { animation: none; } }
+/* usability fixes (2026-12): equal answer buttons, quiet end link, confirm box, tel link, partial safety, risky formula */
+.answers.equal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.answers.equal .btn { min-width: 0; }
+.aside-row { display: flex; justify-content: flex-end; }
+.linkbtn { font: inherit; font-size: .85rem; background: none; border: 0; padding: 4px 2px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkbtn:hover { color: var(--ink); }
+.confirm-end { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--amber-soft, rgba(200,150,50,.12)); }
+.msg.alert a.tel { color: inherit; font-weight: 800; font-size: 1.15em; text-decoration: underline; }
+.hint:empty { display: none; }
+.flag.partial a { color: inherit; font-weight: 600; }
+label.opt.risky { opacity: .8; }
+.risk-tag { color: var(--cinnabar); font-size: .85em; }
+.override-reason { flex: 1; min-width: 12em; font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.flag-title { font-weight: 600; }
+.flag .flag-icon { display: inline-block; width: 1.4em; text-align: center; }
+.halt-view { display: grid; gap: 12px; }
+body:not(.dev) .devonly { display: none !important; }
+/* (7) foreign text inside Hebrew: each English or Chinese run is its own bidi island */
+.en { unicode-bidi: isolate; }
+span.en, bdi.en { direction: ltr; }
+.zh, [lang="zh"], [lang="en"] { unicode-bidi: isolate; }
+.src { unicode-bidi: plaintext; }
+a.srclink::after { content: "\00a0↗"; }
+/* (2.2, 2.4, 3) back link, journey bar, answer review, device hand-off lock */
+.aside-row { justify-content: space-between; align-items: center; gap: 8px; }
+.aside-row:has(> :only-child.end-link) { justify-content: flex-end; }
+.journey { position: sticky; top: 0; z-index: 3; display: grid; gap: 6px; padding: 8px 4px 10px; margin-bottom: 8px; background: linear-gradient(var(--bg, #15140e) 70%, transparent); }
+.journey ol { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 4px; font-size: .78rem; color: var(--muted); }
+.journey li.now { color: var(--ink); font-weight: 600; }
+.journey li.done { color: var(--jade); }
+.journey-bar { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.journey-bar i { display: block; height: 100%; background: var(--jade); transition: width .3s; }
+.review summary { cursor: pointer; font-weight: 600; }
+.review-list { display: grid; gap: 6px; margin-top: 8px; }
+.review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.mini[aria-pressed="true"] { background: var(--jade); color: var(--jade-ink, var(--surface)); border-color: var(--jade); }
+.lock-dlg { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); padding: 18px; max-width: 26rem; }
+.lock-dlg::backdrop { background: rgba(0,0,0,.55); }
+.lock-dlg form { display: grid; gap: 10px; }
+.lock-dlg input { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper, transparent); color: var(--ink); width: 9em; }
+.unlock-link { display: block; margin: 24px auto 0; }
+body.locked header.top .row, body.locked nav.tabs, body.locked #intro, body.locked .rail, body.locked .devonly { display: none !important; }
+body.locked header.top .brand { pointer-events: none; }
+body.locked #view-patient { display: block !important; }
+body.locked section:not(#view-patient):not(#intro) { display: none !important; }
+.kind-tag { font-size: .75rem; border-radius: 999px; padding: 0 8px; margin-inline: 4px; border: 1px solid var(--line); color: var(--muted); }
+.kind-tag.protected { color: var(--cinnabar); border-color: var(--cinnabar); }
+.wword { font-size: .75rem; border-radius: 999px; padding: 0 8px; border: 1px solid var(--line); color: var(--muted); }
+.wword.w-hi { color: var(--jade); border-color: var(--jade); font-weight: 600; }
+.why-drawer { display: inline-block; margin-inline-start: 6px; font-size: .82rem; }
+.why-drawer summary { cursor: pointer; color: var(--muted); }
+.why-drawer[open] { display: block; }
+.why-body { display: grid; gap: 2px; padding: 6px 10px; margin-top: 4px; border-radius: 10px; background: var(--paper, transparent); }
+.chip-x { margin-inline-start: 6px; background: none; border: 0; color: inherit; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 2px; }
+.dx.folded > :not(.dx-head):not(.bar) { display: none; }
+.dx-fold { margin-inline-start: auto; }
+.calib-toggle { font-size: .85rem; }
+/* folded chapters (fold.js) */
+details.fold { display: block; }
+details.fold > summary.fold-head { list-style: none; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--ink); font-size: 1rem; padding: 2px 0; }
+details.fold > summary.fold-head::-webkit-details-marker { display: none; }
+details.fold > summary.fold-head::before { content: "‹"; display: inline-block; width: 1em; text-align: center; color: var(--jade); font-size: 1.25rem; line-height: 1; transition: transform .18s ease; }
+details.fold[open] > summary.fold-head::before { transform: rotate(-90deg); }
+details.fold > summary.fold-head > h2, details.fold > summary.fold-head > h3 { margin: 0; }
+details.fold > summary.fold-head:hover h3, details.fold > summary.fold-head:hover h2 { color: var(--jade); }
+details.fold > .fold-body { display: grid; gap: 12px; margin-top: 12px; }
+details.panel.fold:not([open]) { padding-block: 10px; }
+.fold-badge { font-size: .8rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-weight: 400; }
+.fold-badge.red { color: var(--cinnabar); background: var(--cinnabar-soft); border-color: transparent; }
+.fold-badge.amber { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+.fold-tools { display: flex; gap: 8px; justify-content: flex-end; }
+#pt-details.fold > summary { color: var(--ink); font-size: 1rem; }
+/* warnings of one point or herb in a pop-up (treatment.js) */
+button.warnlink { border: 0; cursor: pointer; font: inherit; font-size: .8rem; }
+.warn-pop { position: absolute; z-index: 60; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.35); display: grid; gap: 8px; max-height: 70vh; overflow: auto; direction: rtl; }
+.warn-pop .pop-head { display: flex; align-items: center; gap: 4px; }
+.warn-pop .pop-x { margin-inline-start: auto; font-size: 1.1rem; line-height: 1; }
+.warn-pop .pop-foot { font-size: .85rem; }
+.warn-pop .pop-foot a { color: var(--jade); }
+.flag-sev { font-weight: 600; }
+.flag.caution .src { margin-top: 4px; }
+/* custom series and the prescription */
+.series-custom { font-size: .92rem; }
+.note.short { width: 11em; flex: none; }
+.rx-box { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.rx-box h4 { margin: 0; font-weight: 500; }
+.rx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: 8px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -421,8 +512,8 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
       <div class="brand">
         <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><path d="M24 6c-5 6-5 12 0 18s5 12 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="24" cy="15" r="2.2" fill="currentColor"/><circle cx="24" cy="33" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M14 30c3-1 5-3 6-6M34 18c-3 1-5 3-6 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".7"/></svg>
         <div>
-          <h2 id="intro-title" class="intro-title">יועץ קליני לרפואה סינית</h2>
-          <p class="intro-lead">ראיון, תבניות, תכנית טיפול ובטיחות. המערכת מציעה, המטפל מחליט.</p>
+          <h2 id="intro-title" class="intro-title" lang="en">DOTS</h2>
+          <p class="intro-lead">יועץ קליני לרפואה סינית, על שם <abbr title="Zhenjiu Dacheng, יאנג ג׳יג׳ואו, 1601">DOTS 1601</abbr>.<br>המערכת מציעה, המטפל מחליט.</p>
         </div>
       </div>
       <span class="draft">אב-טיפוס · טיוטה</span>
@@ -433,7 +524,10 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
       <button type="button" class="im" data-at="CV12" data-side="r" data-go="summary"><b>סיכום למטפל</b><span>ממצאים, לשון ודופק, תבניות</span></button>
       <button type="button" class="im" data-at="CV4" data-side="l" data-go="plan"><b>תכנית טיפול</b><span>דיקור, שיאצו, צמחים ובטיחות</span></button>
       <button type="button" class="im" data-at="GB34" data-mirror="1" data-side="r" data-go="records" hidden><b>תיקים</b><span>מטופלים וקישור לשאלון</span></button>
-      <button type="button" class="im" data-at="LR8" data-mirror="1" data-side="l" data-go="approvals" hidden><b>אישור קליני</b><span>אישור המאגר וחתימה</span></button>
+      <button type="button" class="im" data-at="LR8" data-mirror="1" data-side="l" data-go="approvals" hidden><b>תבניות טיפול וכללים קליניים</b><span>אישור המאגר וחתימה</span></button>
+      <button type="button" class="im" data-at="LI4" data-mirror="1" data-side="r" data-go="today" hidden><b>היום בקליניקה</b><span>תורים, הודעות ומשימות</span></button>
+      <button type="button" class="im" data-at="SP10" data-mirror="1" data-side="l" data-go="cal" hidden><b>יומן</b><span>שבוע התורים, סדרות טיפול, סנכרון גוגל</span></button>
+      <button type="button" class="im" data-at="SP6" data-mirror="1" data-side="r" data-go="admin" hidden><b>ניהול הקליניקה</b><span>וואטסאפ, מחירים, ימי עבודה, גיבוי</span></button>
       <button type="button" class="im" data-at="ST36" data-mirror="1" data-side="l" data-go="theme"><b id="intro-theme">מצב בהיר</b><span>צבעי התצוגה</span></button>
     </nav>
     <div class="intro-foot">
@@ -446,15 +540,15 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
     <div class="brand">
       <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><path d="M24 6c-5 6-5 12 0 18s5 12 0 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="24" cy="15" r="2.2" fill="currentColor"/><circle cx="24" cy="33" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M14 30c3-1 5-3 6-6M34 18c-3 1-5 3-6 6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity=".7"/></svg>
       <div>
-      <h1>יועץ קליני לרפואה סינית</h1>
+      <h1><span lang="en">DOTS</span> <small class="name-tag">יועץ קליני לרפואה סינית · על שם <abbr title="Zhenjiu Dacheng, יאנג ג׳יג׳ואו, 1601">DOTS 1601</abbr></small></h1>
       <p class="sub">ראיון מטופל בעברית, תבניות, תכנית טיפול ובטיחות. המערכת מציעה, המטפל מחליט. <span class="draft">אב-טיפוס · משקלות טיוטה לאישור המטפל</span>
         <span class="kbsrc">WHO 2022 · GB/T 16751.2 · TCM-SD</span></p>
       </div>
     </div>
     <div class="row">
       <button class="btn" id="voice-start" type="button" hidden>שיחה קולית</button>
-      <select id="demo-case" aria-label="מקרה לדוגמה"></select>
-      <button class="btn ghost" id="demo" type="button">מילוי מקרה לדוגמה</button>
+      <select id="demo-case" class="devonly" aria-label="מקרה לדוגמה"></select>
+      <button class="btn ghost devonly" id="demo" type="button">מילוי מקרה לדוגמה</button>
       <button class="theme-btn" id="theme-toggle" type="button" aria-pressed="false">מצב בהיר</button>
     </div>
   </header>
@@ -480,13 +574,17 @@ header.top .brand[role="button"] { cursor: pointer; border-radius: 14px; }
 <script src="treatment_kb.js"></script>
 <script src="body_map.js"></script>
 <script src="points3d.js"></script>
+<script src="fold.js"></script>
 <script src="treatment.js"></script>
 <script src="app.js"></script>
+<script src="demo_server.js"></script>
 <script src="records.js"></script>
+<script src="practice.js"></script>
 <script src="approvals.js"></script>
 <script src="voice_config.js"></script>
 <script src="voice_flow.js"></script>
 <script type="module" src="voice_ui.js"></script>
+<script src="area.js"></script>
 <script src="design.js"></script>
 <script src="hero_points.js"></script>
 <script src="companion.js"></script>

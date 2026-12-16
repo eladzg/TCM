@@ -38,16 +38,24 @@
     return words.length > 3 ? words.slice(0, 3).join(" ") : text;
   }
   // The sections: the summary's own blocks that carry a heading, then the blocks of the treatment plan.
+  // A folded chapter (fold.js) is named by the heading in its summary, without the count badge.
+  function foldTitle(d) {
+    var h = d.querySelector(":scope > summary h2, :scope > summary h3");
+    return h ? h.textContent : "";
+  }
   function sections() {
     var out = [];
     Array.prototype.forEach.call(clin.children, function (c) {
-      if (c.classList.contains("dx") || c.tagName === "DETAILS") return;
+      if (c.classList.contains("dx")) return;
+      if (c.tagName === "DETAILS") {
+        if (c.classList.contains("fold") && c.dataset.fold !== "clin:json" && foldTitle(c)) out.push({ node: c, text: short(foldTitle(c)) });
+        else if (c.id === "pt-details") out.push({ node: c, text: "פרטי המטופל" });
+        return;
+      }
       if (c.id === "tx") {
         out.push({ node: c, text: "תכנית טיפול" });
-        Array.prototype.forEach.call(c.querySelectorAll(".panel > h3:first-child, .panel > .txhead h3, details > summary"), function (h) {
-          var host = h.closest(".panel, details");
-          if (host && host.parentNode && host.closest("#tx") === c && !host.parentNode.closest("details") && h.textContent.trim())
-            out.push({ node: host, text: short(h.textContent) });
+        Array.prototype.forEach.call(c.querySelectorAll("#tx-body > details.fold"), function (d) {
+          if (foldTitle(d)) out.push({ node: d, text: short(foldTitle(d)) });
         });
         return;
       }
@@ -56,7 +64,7 @@
       else if (h && h.textContent.trim()) out.push({ node: c, text: short(h.textContent) });
     });
     var seen = {};
-    return out.filter(function (s) { if (seen[s.text]) return false; seen[s.text] = 1; return true; }).slice(0, 14);
+    return out.filter(function (s) { if (seen[s.text]) return false; seen[s.text] = 1; return true; }).slice(0, 16);
   }
   var links = [], ticking = false;
   // The pill of the last section whose top has reached the rail (a jump lands its section at 140px).
@@ -89,6 +97,7 @@
         e.preventDefault();
         // A section inside a closed block opens it first, so the jump lands on something visible.
         for (var d = s.node.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+        if (s.node.tagName === "DETAILS") s.node.open = true;
         s.node.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
       });
       rail.appendChild(a);

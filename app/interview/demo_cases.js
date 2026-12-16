@@ -143,7 +143,9 @@
     log = log || function () {};
     state.patient = { age: c.patient.age, sex: c.patient.sex };
     if (c.patient.pregnancy) state.patient.pregnancy = c.patient.pregnancy;
-    if (c.meds) { E.ingestMedications(state, c.meds); log(c.meds, "pt"); }
+    // A sample case with no medications means the patient said so (not that the question was skipped).
+    E.ingestMedications(state, c.meds || "", c.meds ? "listed" : "none");
+    log(c.meds || "אין לי תרופות או תוספים", "pt");
     log(c.text, "pt");
     var r = E.ingestText(state, c.text, "chief_complaint");
     if (r.halted) return { halted: true, tongue: null, pulse: null };
